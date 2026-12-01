@@ -1002,19 +1002,23 @@ class FsmDetectVisitor final : public VNVisitor {
         return assp;
     }
 
-    // Match 'state = reset ? CONST : next', an active high reset folded into the commit
+    // Match 'state = reset ? CONST : next', a reset folded into the commit. An
+    // active low 'state = !rst_n ? CONST : next' reaches this pass canonicalized
+    // to 'state = rst_n ? next : CONST', which is matched with activeLow set.
     static AstNodeAssign* directCondStateVarAssign(AstNode* nodep, AstVarScope*& stateVscp,
                                                    AstVarScope*& fromVscp, AstNodeExpr*& condp,
-                                                   FsmStateValue& resetValue) {
+                                                   FsmStateValue& resetValue, bool& activeLow) {
         AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign);
         if (!assp) return nullptr;
         AstVarRef* const lhsp = VN_CAST(assp->lhsp()->baseFromp(true), VarRef);
         AstCond* const rhsp = VN_CAST(assp->rhsp(), Cond);
         if (!rhsp || !lhsp) return nullptr;
-        AstVarRef* const elsep = VN_CAST(rhsp->elsep(), VarRef);
-        if (!elsep) return nullptr;
-        if (constValueStatus(rhsp->thenp(), resetValue) != ConstValueStatus::OK) return nullptr;
-        fromVscp = elsep->varScopep();
+        activeLow = !VN_IS(rhsp->elsep(), VarRef);
+        AstVarRef* const nextp = VN_CAST(activeLow ? rhsp->thenp() : rhsp->elsep(), VarRef);
+        if (!nextp) return nullptr;
+        AstNodeExpr* const resetValuep = activeLow ? rhsp->elsep() : rhsp->thenp();
+        if (constValueStatus(resetValuep, resetValue) != ConstValueStatus::OK) return nullptr;
+        fromVscp = nextp->varScopep();
         stateVscp = lhsp->varScopep();
         condp = rhsp->condp();
         return assp;
@@ -1431,8 +1435,41 @@ class FsmDetectVisitor final : public VNVisitor {
         stateSpace.states.at(stateSpace.labels.at(value).stateIndex).first = label.text;
     }
 
+    // Match the two arms of a register process's top-level reset guard:
+    // resetBranchp holds the constant reset assignment, commitBranchp the
+    // 'state <= next' commit.
+    static bool matchResetGuardedCommit(AstIf* ifp, AstNode* resetBranchp,
+                                        AstNode* commitBranchp, AstVarScope*& stateVscp,
+                                        AstVarScope*& nextVscp,
+                                        std::vector<FsmResetArcDesc>& resetArcs) {
+        if (!resetBranchp || !commitBranchp) return false;
+        AstVarScope* resetStateVscp = nullptr;
+        const ResetAssignStatus resetStatus
+            = collectConstStateAssigns(resetBranchp, resetStateVscp, resetArcs);
+        const bool emptyResetBranch = resetStatus == ResetAssignStatus::EMPTY;
+        if (emptyResetBranch) {
+            resetArcs.clear();
+        } else if (resetStatus == ResetAssignStatus::NONE) {
+            resetArcs.clear();
+            FsmStateValue resetValue;
+            AstNode* const resetNodep = singleMeaningfulBranch(resetBranchp);
+            UASSERT_OBJ(resetNodep, ifp, "reset fallback requires a non-empty reset branch");
+            AstNodeAssign* const resetAssp
+                = directConstStateAssignNode(resetNodep, resetStateVscp, resetValue);
+            if (!resetAssp) return false;
+            resetArcs.emplace_back(resetValue, resetAssp);
+        } else if (resetStatus == ResetAssignStatus::MULTI_SAME_STATE) {
+            resetArcs.clear();
+        }
+        AstNode* const commitNodep = singleMeaningfulBranch(commitBranchp);
+        UASSERT_OBJ(commitNodep, ifp, "register reset match requires a non-empty commit branch");
+        if (!nodeStateVarAssign(commitNodep, stateVscp, nextVscp)) return false;
+        if (!emptyResetBranch && resetStateVscp != stateVscp) return false;
+        return true;
+    }
+
     // Strict Phase 1 matcher for register processes: either a bare state
-    // commit, or a top-level reset guard whose else path is that commit.
+    // commit, or a top-level reset guard with that commit in its other arm.
     static bool matchRegisterAlways(AstAlways* alwaysp, AstScope* scopep,
                                     FsmRegisterCandidate& cand) {
         if (!alwaysp->sentreep() || !alwaysp->sentreep()->hasEdge()) return false;
@@ -1446,38 +1483,33 @@ class FsmDetectVisitor final : public VNVisitor {
         if (AstIf* const ifp = VN_CAST(nodep, If)) {
             // Any reset condition is accepted; only a plain signal is described
             if (!ifp->elsesp()) return false;
-            AstVarScope* resetStateVscp = nullptr;
-            const ResetAssignStatus resetStatus
-                = collectConstStateAssigns(ifp->thensp(), resetStateVscp, cand.resetArcs());
-            const bool emptyResetBranch = resetStatus == ResetAssignStatus::EMPTY;
-            if (emptyResetBranch) {
+            // An active low 'if (!rst_n) <reset> else <commit>' reaches this pass
+            // canonicalized to 'if (rst_n) <commit> else <reset>', so when the
+            // then-arm is not the reset, try the arms the other way round.
+            bool activeLow = false;
+            if (!matchResetGuardedCommit(ifp, ifp->thensp(), ifp->elsesp(), stateVscp, nextVscp,
+                                         cand.resetArcs())) {
                 cand.resetArcs().clear();
-            } else if (resetStatus == ResetAssignStatus::NONE) {
-                cand.resetArcs().clear();
-                FsmStateValue resetValue;
-                AstNode* const thenNodep = singleMeaningfulBranch(ifp->thensp());
-                UASSERT_OBJ(thenNodep, ifp, "reset fallback requires a non-empty reset branch");
-                AstNodeAssign* const resetAssp
-                    = directConstStateAssignNode(thenNodep, resetStateVscp, resetValue);
-                if (!resetAssp) return false;
-                cand.resetArcs().emplace_back(resetValue, resetAssp);
-            } else if (resetStatus == ResetAssignStatus::MULTI_SAME_STATE) {
-                cand.resetArcs().clear();
+                stateVscp = nullptr;
+                nextVscp = nullptr;
+                if (!matchResetGuardedCommit(ifp, ifp->elsesp(), ifp->thensp(), stateVscp,
+                                             nextVscp, cand.resetArcs())) {
+                    return false;
+                }
+                activeLow = true;
             }
-            AstNode* const elseNodep = singleMeaningfulBranch(ifp->elsesp());
-            UASSERT_OBJ(elseNodep, ifp, "register reset match requires a non-empty commit branch");
-            if (!nodeStateVarAssign(elseNodep, stateVscp, nextVscp)) return false;
-            if (!emptyResetBranch && resetStateVscp != stateVscp) return false;
             cand.resetCond() = describeResetCond(ifp->condp());
+            cand.resetCond().activeLow = activeLow;
             cand.hasResetCond(cand.resetCond().varScopep != nullptr);
         } else {
             AstNodeExpr* resetCondp = nullptr;
             FsmStateValue resetValue;
-            // Note the active low 'reset ? next : CONST' form is not accepted
-            if (AstNodeAssign* const assp
-                = directCondStateVarAssign(nodep, stateVscp, nextVscp, resetCondp, resetValue)) {
+            bool activeLow = false;
+            if (AstNodeAssign* const assp = directCondStateVarAssign(
+                    nodep, stateVscp, nextVscp, resetCondp, resetValue, activeLow)) {
                 cand.resetArcs().emplace_back(resetValue, assp);
                 cand.resetCond() = describeResetCond(resetCondp);
+                cand.resetCond().activeLow = activeLow;
                 cand.hasResetCond(cand.resetCond().varScopep != nullptr);
             } else if (!nodeStateVarAssign(nodep, stateVscp, nextVscp)) {
                 return false;
