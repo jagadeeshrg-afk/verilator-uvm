@@ -939,8 +939,9 @@ class SvaNfaBuilder final {
             currentp = checkVtxp;
         }
         if (!hasMax) {
-            currentp->m_isUnbounded = true;  // [->N] waits unboundedly
-            m_inUnboundedScope = true;
+            // The waits before each occurrence are unbounded, but an exact [->N] ends only at
+            // its N-th occurrence. A step after it is therefore required and may reject, so
+            // neither the terminal nor the enclosing scope is marked unbounded.
             return {currentp, nullptr, {}};
         }
 

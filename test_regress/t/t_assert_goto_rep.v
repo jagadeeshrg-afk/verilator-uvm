@@ -81,21 +81,42 @@ module t (
   int count_pass_start = 0;
   int count_pass_nonovl = 0;
   int count_pass_second = 0;
-  int count_pass_first_only = 0;
+  int count_fail_ok = 0;
+  int count_fail_first_only = 0;
 
   assert property (@(posedge clk) start |-> 1'b1) count_ref++;
   // Occurrence in the start cycle, overlapping implication
   assert property (@(posedge clk) start |-> occ_at_0_3 [-> 1] ##1 (cyc == 11))
     count_pass_start++;
+  else count_fail_ok++;
   // Occurrence in the first cycle of a non-overlapping consequent
   assert property (@(posedge clk) start |=> occ_at_1_3 [-> 1] ##1 (cyc == 12))
     count_pass_nonovl++;
+  else count_fail_ok++;
   // Second occurrence counted from the start cycle
   assert property (@(posedge clk) start |-> occ_at_0_3_6 [-> 2] ##1 (cyc == 14))
     count_pass_second++;
+  else count_fail_ok++;
   // b[->1] ends at the first occurrence only, so the later one at cyc == 13 must not match
   assert property (@(posedge clk) start |-> occ_at_0_3 [-> 1] ##1 (cyc == 14))
-    count_pass_first_only++;
+  else count_fail_first_only++;
+
+  // Test: a failing check after an exact goto repetition in a consequent is
+  // reported. b[->N] can end only at its N-th occurrence, so a false check after
+  // it fails the attempt (only the attempt at cyc == 10 is non-vacuous).
+  wire occ_at_2 = (cyc == 12);
+  int count_fail_late = 0;
+  int count_fail_nonovl = 0;
+  int count_fail_second = 0;
+  // Occurrence at cyc == 12, check at cyc == 13 is false
+  assert property (@(posedge clk) start |-> occ_at_2 [-> 1] ##1 (cyc == 14))
+  else count_fail_late++;
+  // Non-overlapping: occurrence at cyc == 11, check at cyc == 12 is false
+  assert property (@(posedge clk) start |=> occ_at_1_3 [-> 1] ##1 (cyc == 14))
+  else count_fail_nonovl++;
+  // Second occurrence at cyc == 13, check at cyc == 14 is false
+  assert property (@(posedge clk) start |-> occ_at_0_3_6 [-> 2] ##1 (cyc == 11))
+  else count_fail_second++;
 
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
@@ -120,7 +141,11 @@ module t (
       `checkd(count_pass_start, count_ref);
       `checkd(count_pass_nonovl, count_ref);
       `checkd(count_pass_second, count_ref);
-      `checkd(count_pass_first_only, count_ref - 1);
+      `checkd(count_fail_ok, 0);
+      `checkd(count_fail_first_only, 1);
+      `checkd(count_fail_late, 1);
+      `checkd(count_fail_nonovl, 1);
+      `checkd(count_fail_second, 1);
       $write("*-* All Finished *-*\n");
       $finish;
     end
