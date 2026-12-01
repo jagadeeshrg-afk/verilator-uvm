@@ -917,13 +917,17 @@ class SvaNfaBuilder final {
 
         AstVar* const hoistVarp = tryHoistSampled(exprp, flp, 2);
 
-        // The first guardedEdge is the ##1 before waiting for a match. In the wait state, false
-        // takes the clocked self-loop, while true takes the zero-delay guardedLink on that tick.
+        // b[->1] is (!b[*0:$] ##1 b). An empty match of !b[*0:$] reduces the leading "##1 b" to
+        // "b" (IEEE 1800-2023 16.9.2), so the first occurrence may be in the entry cycle. In the
+        // entry cycle and in the wait state alike, false takes the clocked guardedEdge into the
+        // wait state, while true takes the zero-delay guardedLink on that tick.
         SvaStateVertex* const waitVtxp = scopedCreateVertex();
-        guardedEdge(entryVtxp, waitVtxp, flp);
+        guardedEdge(entryVtxp, waitVtxp,
+                    new AstLogNot{flp, sampledRefOrClone(hoistVarp, exprp, flp)}, flp);
         guardedEdge(waitVtxp, waitVtxp,
                     new AstLogNot{flp, sampledRefOrClone(hoistVarp, exprp, flp)}, flp);
         SvaStateVertex* currentp = scopedCreateVertex();
+        guardedLink(entryVtxp, currentp, sampledRefOrClone(hoistVarp, exprp, flp), flp);
         guardedLink(waitVtxp, currentp, sampledRefOrClone(hoistVarp, exprp, flp), flp);
 
         if (minN > 1) {

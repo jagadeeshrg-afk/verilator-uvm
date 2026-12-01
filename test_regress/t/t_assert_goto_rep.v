@@ -69,6 +69,34 @@ module t (
   assert property (@(posedge clk) a [-> 2: 2] |-> b)
   else count_fail9 <= count_fail9 + 1;
 
+  // Test: in a consequent, the first occurrence may be in the cycle the goto
+  // repetition starts (IEEE 1800-2023 16.9.2: b[->1] is !b[*0:$] ##1 b, and
+  // !b[*0:$] may match empty). Every attempt is vacuous except the one at
+  // cyc == 10, so a pass count equal to count_ref means that attempt passed.
+  wire start = (cyc == 10);
+  wire occ_at_0_3 = (cyc == 10) || (cyc == 13);
+  wire occ_at_1_3 = (cyc == 11) || (cyc == 13);
+  wire occ_at_0_3_6 = (cyc == 10) || (cyc == 13) || (cyc == 16);
+  int count_ref = 0;
+  int count_pass_start = 0;
+  int count_pass_nonovl = 0;
+  int count_pass_second = 0;
+  int count_pass_first_only = 0;
+
+  assert property (@(posedge clk) start |-> 1'b1) count_ref++;
+  // Occurrence in the start cycle, overlapping implication
+  assert property (@(posedge clk) start |-> occ_at_0_3 [-> 1] ##1 (cyc == 11))
+    count_pass_start++;
+  // Occurrence in the first cycle of a non-overlapping consequent
+  assert property (@(posedge clk) start |=> occ_at_1_3 [-> 1] ##1 (cyc == 12))
+    count_pass_nonovl++;
+  // Second occurrence counted from the start cycle
+  assert property (@(posedge clk) start |-> occ_at_0_3_6 [-> 2] ##1 (cyc == 14))
+    count_pass_second++;
+  // b[->1] ends at the first occurrence only, so the later one at cyc == 13 must not match
+  assert property (@(posedge clk) start |-> occ_at_0_3 [-> 1] ##1 (cyc == 14))
+    count_pass_first_only++;
+
   always @(posedge clk) begin
 `ifdef TEST_VERBOSE
     $write("[%0t] cyc==%0d crc=%x a=%b b=%b c=%b d=%b\n", $time, cyc, crc, a, b, c, d);
@@ -89,6 +117,10 @@ module t (
       `checkd(count_fail7, 20);
       `checkd(count_fail8, 20);
       `checkd(count_fail9, count_fail1);
+      `checkd(count_pass_start, count_ref);
+      `checkd(count_pass_nonovl, count_ref);
+      `checkd(count_pass_second, count_ref);
+      `checkd(count_pass_first_only, count_ref - 1);
       $write("*-* All Finished *-*\n");
       $finish;
     end
