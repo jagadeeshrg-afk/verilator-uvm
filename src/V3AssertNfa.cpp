@@ -3162,6 +3162,19 @@ class AssertNfaVisitor final : public VNVisitor {
                           /*vacuous=*/false);
         splitsp = AstNode::addNextNull<AstNodeStmt>(splitsp, nonvacuousp);
         assertp->addPasssp(splitsp);
+        addPassChecksToFailsp(assertp, splitsp->cloneTree(true));
+    }
+
+    // One attempt may fail on the clock edge where another passes (IEEE 1800-2023
+    // 16.12), so the fail branch also runs the pass checks, ahead of the fail
+    // action. An assertion with a pass action gets no default fail action, so a
+    // fail branch holding only the pass checks drops no failure report.
+    static void addPassChecksToFailsp(AstAssert* assertp, AstNodeStmt* passChecksp) {
+        if (AstNodeStmt* const failsp = assertp->failsp()) {
+            failsp->unlinkFrBackWithNext();
+            passChecksp->addNext(failsp);
+        }
+        assertp->addFailsp(passChecksp);
     }
 
     // On a PropSpec-wrapped assertion whose NFA build failed with a semantic
@@ -3241,7 +3254,7 @@ class AssertNfaVisitor final : public VNVisitor {
             assertp->addPasssp(ifp);
             // Fail-handler prefix for overlapping instances (IEEE 16.12):
             // fires when reject=1 && match=1 in the same cycle.
-            if (assertp->failsp()) assertp->prependFailsp(ifp->cloneTree(false));
+            addPassChecksToFailsp(assertp, ifp->cloneTree(false));
         }
 
         if (threadFailCountp) {
