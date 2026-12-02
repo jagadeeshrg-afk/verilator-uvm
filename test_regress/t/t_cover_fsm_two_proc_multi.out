@@ -508,10 +508,19 @@
 %000001   state_t state_q;
 %000001   state_t state_d;
         
-          // A nested guard without else is not a supported chain branch
+          // A nested guard without else: the branch analysis finds S0->S1, and S0
+          // keeps its state when sel is low
  000010   always_comb begin
  000010     state_d = state_q;
 %000008     if (state_q == S0) begin
+        // [FSM coverage]
+%000001        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S0->S1]
+%000000        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S1->S0]
+%000001        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S1->S2]
+%000001        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S2->S0]
+%000002        // [fsm_state t.if_chain_guard_noelse_off_u.state_q::S0]
+%000001        // [fsm_state t.if_chain_guard_noelse_off_u.state_q::S1]
+%000001        // [fsm_state t.if_chain_guard_noelse_off_u.state_q::S2]
 %000007       if (sel) state_d = S1;
             end
 %000001     else if (state_q == S1) state_d = S2;

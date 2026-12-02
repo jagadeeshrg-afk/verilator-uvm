@@ -425,7 +425,8 @@ module fsm_if_chain_guard_noelse_off (
   state_t state_q;
   state_t state_d;
 
-  // A nested guard without else is not a supported chain branch
+  // A nested guard without else: the branch analysis finds S0->S1, and S0
+  // keeps its state when sel is low
   always_comb begin
     state_d = state_q;
     if (state_q == S0) begin

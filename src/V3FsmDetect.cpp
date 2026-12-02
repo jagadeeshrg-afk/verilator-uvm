@@ -443,17 +443,18 @@ struct FsmIfChainCandidate final {
     AstNode* defaultStmtsp = nullptr;  // Optional final else body
 };
 
-// One constant a case item may assign to the next-state variable
+// One constant a case item or if-chain branch may assign to the next-state
+// variable
 struct FsmItemTarget final {
     FsmStateValue value;  // Encoded target state
     AstConst* constp = nullptr;  // Target constant
-    AstNodeAssign* assp = nullptr;  // Assignment that sets it
+    AstNodeAssign* assp = nullptr;  // Assignment that sets it; nullptr in a folded chain
 };
 
-// The values a case item's body may leave in the next-state variable: its
-// distinct constant targets, and whether some path may keep the state (no
-// assignment on that path, or an explicit hold such as 'state_d = state_q').
-// A hold is a self-loop, so it never becomes an arc.
+// The values a case item's or if-chain branch's body may leave in the
+// next-state variable: its distinct constant targets, and whether some path
+// may keep the state (no assignment on that path, or an explicit hold such as
+// 'state_d = state_q'). A hold is a self-loop, so it never becomes an arc.
 struct FsmItemTargets final {
     std::vector<FsmItemTarget> consts;  // Distinct targets, in source order
     bool holds = true;  // Some path keeps the state
@@ -873,8 +874,8 @@ class FsmDetectVisitor final : public VNVisitor {
                 } else if (chain.compareVscp != reg.stateVscp()) {
                     continue;
                 }
-                AstNode* const warnNodep
-                    = FsmDetectVisitor::ifChainSupportedTransitionNode(chain, reg.nextVscp());
+                AstNode* const warnNodep = FsmDetectVisitor::ifChainSupportedTransitionNode(
+                    chain, reg.nextVscp(), reg.stateVscp());
                 if (!warnNodep) continue;
                 match.matchedp = &reg;
                 match.warnNodep = warnNodep;
@@ -1259,16 +1260,28 @@ class FsmDetectVisitor final : public VNVisitor {
         return true;
     }
 
-    // Constant targets of a case item whose transitions are written under
-    // if/else, nested case statements or ternaries, or among other statements.
-    // False if some target is unknown, or there is no constant target.
+    // Constant targets of a case item or if-chain branch whose transitions are
+    // written under if/else, nested case statements or ternaries, or among
+    // other statements. False if some target is unknown, or there is no
+    // constant target.
+    static bool bodyTargets(AstNode* stmtsp, AstVarScope* assignVscp, AstVarScope* holdVscp,
+                            FsmItemTargets& targets, AstNodeAssign*& firstAsspr) {
+        targets = FsmItemTargets{};
+        firstAsspr = nullptr;
+        return collectItemTargets(stmtsp, assignVscp, holdVscp, targets, firstAsspr)
+               && !targets.consts.empty();
+    }
+
     static bool caseItemTargets(AstCaseItem* itemp, AstVarScope* assignVscp,
                                 AstVarScope* holdVscp, FsmItemTargets& targets,
                                 AstNodeAssign*& firstAsspr) {
-        targets = FsmItemTargets{};
-        firstAsspr = nullptr;
-        return collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, targets, firstAsspr)
-               && !targets.consts.empty();
+        return bodyTargets(itemp->stmtsp(), assignVscp, holdVscp, targets, firstAsspr);
+    }
+
+    // Where a target is reported: its assignment, or its value in a folded chain
+    static AstNode* targetNodep(const FsmItemTarget& target) {
+        if (target.assp) return target.assp;
+        return target.constp;
     }
 
     static AstNode* caseItemSupportedArcNode(AstCaseItem* itemp, AstVarScope* stateVscp,
@@ -1315,23 +1328,59 @@ class FsmDetectVisitor final : public VNVisitor {
         return assp ? assp->rhsp() : nullptr;
     }
 
+    // Whether an if-chain branch has a first-statement form of a case item: a
+    // constant target, a ternary of two constants, or an if/else assigning a
+    // constant in each arm
+    static bool simpleBranchForm(const FsmIfBranch& branch, AstVarScope* assignVscp) {
+        FsmStateValue value;
+        FsmStateValue elseValue;
+        if (AstNodeExpr* const targetp = branchTargetp(branch, assignVscp)) {
+            return constValueStatus(targetp, value) == ConstValueStatus::OK
+                   || condConstTargets(targetp, value, elseValue);
+        }
+        return ifStateConstAssign(branch.stmtsp, assignVscp, value, elseValue);
+    }
+
+    // Constant targets of an if-chain branch, found as for a case item: every
+    // constant its body may assign, or every leaf of its value in a folded
+    // chain. False if some target is unknown, or there is no constant target.
+    static bool branchTargets(const FsmIfBranch& branch, AstVarScope* assignVscp,
+                              AstVarScope* holdVscp, FsmItemTargets& targets) {
+        if (!branch.targetp) {
+            AstNodeAssign* firstAssp = nullptr;
+            return bodyTargets(branch.stmtsp, assignVscp, holdVscp, targets, firstAssp);
+        }
+        targets = FsmItemTargets{};
+        targets.holds = false;
+        return collectTargetLeaves(branch.targetp, nullptr, assignVscp, holdVscp,
+                                   FsmItemTargets{}, targets)
+               && !targets.consts.empty();
+    }
+
+    // Whether a branch's arcs come from branchTargets rather than its
+    // first-statement form. As for a case item, the form is exact for a single
+    // statement; with more statements a later assignment may change the target.
+    static bool useBranchTargets(const FsmIfBranch& branch, AstVarScope* assignVscp,
+                                 AstVarScope* holdVscp, FsmItemTargets& targets) {
+        if (!branchTargets(branch, assignVscp, holdVscp, targets)) return false;
+        if (!branch.targetp && !singleMeaningfulStmt(branch.stmtsp)) return true;
+        return !simpleBranchForm(branch, assignVscp);
+    }
+
+    // 'holdVscp' is the state register: assigning it to the next-state
+    // variable keeps the state.
     static AstNode* ifChainSupportedTransitionNode(const FsmIfChainCandidate& chain,
-                                                   AstVarScope* stateVscp) {
+                                                   AstVarScope* stateVscp,
+                                                   AstVarScope* holdVscp) {
         // A folded chain is a single assignment, which must be to the next state
         if (AstNodeAssign* const assp = VN_CAST(chain.stmtp, NodeAssign)) {
             if (!directStateAssign(assp, stateVscp)) return nullptr;
         }
-        // Branches support the same transitions as case items
-        FsmStateValue value;
-        FsmStateValue elseValue;
+        // Every branch needs a constant target, found as for a case item
         for (const FsmIfBranch& branch : chain.branches) {
-            AstNodeExpr* const targetp = branchTargetp(branch, stateVscp);
-            if (!targetp) {
-                if (!ifStateConstAssign(branch.stmtsp, stateVscp, value, elseValue)) {
-                    return nullptr;
-                }
-            } else if (constValueStatus(targetp, value) != ConstValueStatus::OK
-                       && !condConstTargets(targetp, value, elseValue)) {
+            FsmItemTargets targets;
+            if (!simpleBranchForm(branch, stateVscp)
+                && !branchTargets(branch, stateVscp, holdVscp, targets)) {
                 return nullptr;
             }
         }  // LCOV_EXCL_LINE
@@ -1837,12 +1886,20 @@ class FsmDetectVisitor final : public VNVisitor {
                                   FsmStateSpace& stateSpace) {
         return collectStateSpaceFromValues(
             chain.stmtp, stateVscp, resetArcs, stateSpace,
-            [&chain, assignVscp, &stateSpace](const auto& visitValuep) {
+            [&chain, stateVscp, assignVscp, &stateSpace](const auto& visitValuep) {
                 for (const FsmIfBranch& branch : chain.branches) {
                     // Reaching this point with an unresolvable source value
                     // would mean the if-chain classifier and emitter disagree.
                     UASSERT_OBJ(visitValuep(branch.valuep), branch.valuep,
                                 "FSM if-chain source values should be prevalidated");
+                    // The same targets emitBranchArcs uses
+                    FsmItemTargets targets;
+                    if (useBranchTargets(branch, assignVscp, stateVscp, targets)) {
+                        for (const FsmItemTarget& target : targets.consts) {
+                            if (!visitValuep(target.constp)) return false;
+                        }
+                        continue;
+                    }
                     // A guarded target, as a ternary or a nested if/else, has two constants
                     AstNodeExpr* thenp;
                     AstNodeExpr* elsep;
@@ -1965,7 +2022,24 @@ class FsmDetectVisitor final : public VNVisitor {
     }
 
     static void emitBranchArcs(FsmGraph& graph, const FsmIfBranch& branch, AstVarScope* stateVscp,
-                               const FsmStateSpace& stateSpace) {
+                               AstVarScope* holdVscp, const FsmStateSpace& stateSpace) {
+        FsmItemTargets targets;
+        if (useBranchTargets(branch, stateVscp, holdVscp, targets)) {
+            for (const FsmItemTarget& target : targets.consts) {
+                if (!validateKnownStateValue(targetNodep(target), stateSpace, target.value,
+                                             "target")) {
+                    return;
+                }
+            }
+            // A target reached on every path is unconditional, unless guarded
+            const bool isCond = branch.hasTopGuard || targets.holds || targets.consts.size() > 1;
+            for (const FsmItemTarget& target : targets.consts) {
+                graph.addArc(branch.fromValue, target.value, false, isCond, false,
+                             targetNodep(target)->fileline());
+            }
+            return;
+        }
+
         // Arcs are reported at the assignment, or the branch body for a guarded
         // target; a folded chain has only the value
         AstNodeExpr* targetp = branch.targetp;
@@ -2002,13 +2076,14 @@ class FsmDetectVisitor final : public VNVisitor {
     }
 
     static void emitIfChainArcs(FsmGraph& graph, const FsmIfChainCandidate& chain,
-                                AstVarScope* stateVscp, const FsmStateSpace& stateSpace) {
+                                AstVarScope* stateVscp, AstVarScope* holdVscp,
+                                const FsmStateSpace& stateSpace) {
         for (const FsmIfBranch& branch : chain.branches) {
             // Invalid source labels mean the extracted graph would no longer
             // match the resolved state space, so abandon the candidate.
             if (!validateKnownStateValue(branch.nodep, stateSpace, branch.fromValue, "source"))
                 return;
-            emitBranchArcs(graph, branch, stateVscp, stateSpace);
+            emitBranchArcs(graph, branch, stateVscp, holdVscp, stateSpace);
         }
     }
 
@@ -2085,7 +2160,7 @@ class FsmDetectVisitor final : public VNVisitor {
             entry.graphp->addStateVertex(state.first, state.second);
         }
         addResetArcs(*entry.graphp, reg.resetArcs(), stateSpace);
-        emitIfChainArcs(*entry.graphp, chain, assignVscp, stateSpace);
+        emitIfChainArcs(*entry.graphp, chain, assignVscp, stateVscp, stateSpace);
     }
 
     // Find the first supported FSM candidate in a clocked always block, warn on
@@ -2137,7 +2212,7 @@ class FsmDetectVisitor final : public VNVisitor {
             FsmIfChainCandidate chain;
             if (!collectIfChain(cand.first, aliases, chain)) continue;
             AstVarScope* const vscp = chain.compareVscp;
-            if (!ifChainSupportedTransitionNode(chain, vscp)) continue;
+            if (!ifChainSupportedTransitionNode(chain, vscp, vscp)) continue;
             if (!firstCand.stateVscp) {
                 firstCand.warnNodep = cand.first;
                 firstCand.stateVscp = vscp;

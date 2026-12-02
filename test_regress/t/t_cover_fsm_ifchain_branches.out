@@ -1,0 +1,465 @@
+//      // verilator_coverage annotation
+        // DESCRIPTION: Verilator: FSM coverage arcs from transitions inside if-chain branches
+        //
+        // This file ONLY is placed under the Creative Commons Public Domain.
+        // SPDX-FileCopyrightText: 2026 Wilson Snyder
+        // SPDX-License-Identifier: CC0-1.0
+        
+        // FSMs written as an if/else-if chain on the state rather than a case. A
+        // branch whose transitions are under an if with no else, a nested if/else-if
+        // chain, a nested case or nested ternaries, or after other statements gives
+        // arcs, as a case item does. A chain in which some branch has no constant
+        // target, or targets that cannot be known (a non-constant target, a write to
+        // part of the next-state variable, a task call), is still not an FSM.
+        
+        module fsm_twoproc (
+            input logic clk,
+            input logic rst,
+            input logic start,
+            input logic stall,
+            input logic done,
+            output logic busy
+        );
+          typedef enum logic [2:0] {
+            IDLE = 3'd0,
+            LOAD = 3'd1,
+            RUN = 3'd2,
+            WAIT = 3'd3,
+            DONE = 3'd4
+          } state_t;
+        
+          state_t state_q, state_d;
+        
+ 000022   always_comb begin
+ 000022     state_d = state_q;
+ 000022     busy = 1'b0;
+            // An if with no else
+~000010     if (state_q == IDLE) begin
+        // [FSM coverage]
+%000002        // [fsm_arc t.twoproc_u.state_q::DONE->IDLE]
+%000001        // [fsm_arc t.twoproc_u.state_q::DONE->LOAD]
+%000002        // [fsm_arc t.twoproc_u.state_q::IDLE->LOAD]
+%000000        // [fsm_arc t.twoproc_u.state_q::LOAD->IDLE]
+%000002        // [fsm_arc t.twoproc_u.state_q::LOAD->RUN]
+%000001        // [fsm_arc t.twoproc_u.state_q::LOAD->WAIT]
+%000002        // [fsm_arc t.twoproc_u.state_q::RUN->DONE]
+%000000        // [fsm_arc t.twoproc_u.state_q::RUN->IDLE]
+%000001        // [fsm_arc t.twoproc_u.state_q::RUN->WAIT]
+%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->DONE]
+%000000        // [fsm_arc t.twoproc_u.state_q::WAIT->IDLE]
+%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->RUN]
+%000003        // [fsm_state t.twoproc_u.state_q::DONE]
+%000003        // [fsm_state t.twoproc_u.state_q::IDLE]
+%000003        // [fsm_state t.twoproc_u.state_q::LOAD]
+%000003        // [fsm_state t.twoproc_u.state_q::RUN]
+%000002        // [fsm_state t.twoproc_u.state_q::WAIT]
+%000008       if (start) state_d = LOAD;
+            end
+            // Another statement first, then a ternary
+%000003     else if (state_q == LOAD) begin
+%000003       busy = 1'b1;
+%000003       state_d = stall ? WAIT : RUN;
+            end
+            // A nested if/else-if chain with an explicit hold
+%000004     else if (state_q == RUN) begin
+%000004       busy = 1'b1;
+%000002       if (done) state_d = DONE;
+%000001       else if (stall) state_d = WAIT;
+%000001       else state_d = state_q;
+            end
+            // A nested case on other signals
+%000002     else if (state_q == WAIT) begin
+%000002       case ({stall, done})
+%000001         2'b00: state_d = RUN;
+%000001         2'b01: state_d = DONE;
+%000000         default: state_d = state_q;
+              endcase
+            end
+            // A default target, overridden under nested ifs
+%000003     else if (state_q == DONE) begin
+%000003       state_d = IDLE;
+%000002       if (start) begin
+%000001         if (stall) state_d = LOAD;
+              end
+            end
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= IDLE;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_oneblock (
+            input logic clk,
+            input logic rst,
+            input logic start,
+            input logic done,
+            output logic [1:0] count
+        );
+          typedef enum logic [1:0] {
+            IDLE = 2'd0,
+            RUN = 2'd1,
+            DONE = 2'd2
+          } state_t;
+        
+          state_t state_q;
+        
+          // Other statements around the transitions
+ 000021   always_ff @(posedge clk) begin
+%000001     if (rst) state_q <= IDLE;
+%000007     else if (state_q == IDLE) begin
+        // [FSM coverage]
+%000003        // [fsm_arc t.oneblock_u.state_q::DONE->IDLE]
+%000003        // [fsm_arc t.oneblock_u.state_q::IDLE->RUN]
+%000003        // [fsm_arc t.oneblock_u.state_q::RUN->DONE]
+%000000        // [fsm_arc t.oneblock_u.state_q::RUN->IDLE]
+%000003        // [fsm_state t.oneblock_u.state_q::DONE]
+%000004        // [fsm_state t.oneblock_u.state_q::IDLE]
+%000003        // [fsm_state t.oneblock_u.state_q::RUN]
+%000007       count <= 2'd0;
+%000004       if (start) state_q <= RUN;
+            end
+ 000010     else if (state_q == RUN) begin
+ 000010       count <= count + 2'd1;
+%000007       if (done || count == 2'd3) state_q <= DONE;
+            end
+%000003     else if (state_q == DONE) state_q <= IDLE;
+          end
+        endmodule
+        
+        module fsm_localparam (
+            input logic clk,
+            input logic rst,
+            input logic start,
+            input logic err
+        );
+          localparam logic [1:0] IDLE = 2'd0;
+          localparam logic [1:0] BUSY = 2'd1;
+          localparam logic [1:0] FAIL = 2'd2;
+        
+          logic [1:0] state_q, state_d;
+        
+ 000022   always_comb begin
+ 000022     state_d = state_q;
+%000008     if (state_q == IDLE) begin
+        // [FSM coverage]
+%000001        // [fsm_arc t.localparam_u.state_q::BUSY->FAIL]
+%000001        // [fsm_arc t.localparam_u.state_q::BUSY->IDLE]
+%000000        // [fsm_arc t.localparam_u.state_q::FAIL->IDLE]
+%000002        // [fsm_arc t.localparam_u.state_q::IDLE->BUSY]
+%000002        // [fsm_state t.localparam_u.state_q::BUSY]
+%000001        // [fsm_state t.localparam_u.state_q::FAIL]
+%000002        // [fsm_state t.localparam_u.state_q::IDLE]
+%000006       if (start) state_d = BUSY;
+            end
+~000012     else if (state_q == BUSY) begin
+              // FAIL has no branch of its own, so only this target makes it a state
+%000001       if (err) state_d = FAIL;
+%000001       else if (!start) state_d = IDLE;
+            end
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= IDLE;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        // Ending the chain in else lets V3Const fold it, when line coverage is off,
+        // into one assignment of nested conditionals, branch bodies included
+        module fsm_folded (
+            input logic clk,
+            input logic rst,
+            input logic start,
+            input logic err
+        );
+          typedef enum logic [1:0] {
+            S0 = 2'd0,
+            S1 = 2'd1,
+            S2 = 2'd2,
+            S3 = 2'd3
+          } state_t;
+        
+          state_t state_q, state_d;
+        
+ 000022   always_comb begin
+~000016     if (state_q == S0) begin
+        // [FSM coverage]
+%000002        // [fsm_arc t.folded_u.state_q::S0->S1]
+%000001        // [fsm_arc t.folded_u.state_q::S0->S3]
+%000000        // [fsm_arc t.folded_u.state_q::S1->S0]
+%000002        // [fsm_arc t.folded_u.state_q::S1->S2]
+%000001        // [fsm_arc t.folded_u.state_q::S2->S0]
+%000001        // [fsm_arc t.folded_u.state_q::S2->S3]
+%000002        // [fsm_arc t.folded_u.state_q::S3->S0]
+%000004        // [fsm_state t.folded_u.state_q::S0]
+%000002        // [fsm_state t.folded_u.state_q::S1]
+%000002        // [fsm_state t.folded_u.state_q::S2]
+%000002        // [fsm_state t.folded_u.state_q::S3]
+~000013       if (start) begin
+%000002         if (err) state_d = S3;
+%000002         else state_d = S1;
+              end
+ 000013       else state_d = S0;
+            end
+%000002     else if (state_q == S1) state_d = S2;
+%000002     else if (state_q == S2) state_d = err ? S3 : S0;
+%000002     else state_d = S0;
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= S0;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        // The folded form written directly, with a nested ternary in one branch
+        module fsm_ternary_chain (
+            input logic clk,
+            input logic rst,
+            input logic start,
+            input logic err
+        );
+          typedef enum logic [1:0] {
+            S0 = 2'd0,
+            S1 = 2'd1,
+            S2 = 2'd2,
+            S3 = 2'd3
+          } state_t;
+        
+          state_t state_q, state_d;
+        
+%000001   always_comb
+%000004     state_d = (state_q == S0) ? (start ? (err ? S3 : S1) : S0)
+        // [FSM coverage]
+%000002        // [fsm_arc t.ternary_chain_u.state_q::S0->S1]
+%000001        // [fsm_arc t.ternary_chain_u.state_q::S0->S3]
+%000000        // [fsm_arc t.ternary_chain_u.state_q::S1->S0]
+%000002        // [fsm_arc t.ternary_chain_u.state_q::S1->S2]
+%000001        // [fsm_arc t.ternary_chain_u.state_q::S2->S0]
+%000001        // [fsm_arc t.ternary_chain_u.state_q::S2->S3]
+%000002        // [fsm_arc t.ternary_chain_u.state_q::S3->S0]
+%000004        // [fsm_state t.ternary_chain_u.state_q::S0]
+%000002        // [fsm_state t.ternary_chain_u.state_q::S1]
+%000002        // [fsm_state t.ternary_chain_u.state_q::S2]
+%000002        // [fsm_state t.ternary_chain_u.state_q::S3]
+                : (state_q == S1) ? S2 : (state_q == S2) ? (err ? S3 : S0) : S0;
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= S0;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_unknown_target_bad (
+            input logic clk,
+            input logic rst,
+            input logic go,
+            input logic [1:0] dyn
+        );
+          typedef enum logic [1:0] {
+            P = 2'd0,
+            Q = 2'd1,
+            R = 2'd2
+          } state_t;
+        
+          state_t state_q, state_d;
+        
+ 000022   always_comb begin
+ 000022     state_d = state_q;
+ 000014     if (state_q == P) begin
+~000010       if (go) state_d = Q;
+            end
+            // A non-constant target on one path
+%000004     else if (state_q == Q) begin
+%000004       if (go) state_d = state_t'(dyn);
+%000004       else state_d = R;
+            end
+%000004     else if (state_q == R) state_d = P;
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= P;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_task_bad (
+            input logic clk,
+            input logic rst,
+            input logic go
+        );
+          typedef enum logic [1:0] {
+            P = 2'd0,
+            Q = 2'd1,
+            R = 2'd2
+          } state_t;
+        
+          state_t state_q, state_d;
+        
+%000004   task automatic pick(output state_t s);
+%000004     s = R;
+          endtask
+        
+ 000022   always_comb begin
+ 000022     state_d = state_q;
+ 000014     if (state_q == P) begin
+~000010       if (go) state_d = Q;
+            end
+            // A task call, which may write the next-state variable
+%000004     else if (state_q == Q) begin
+%000004       pick(state_d);
+%000004       if (go) state_d = P;
+            end
+%000004     else if (state_q == R) state_d = P;
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= P;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_part_select_bad (
+            input logic clk,
+            input logic rst,
+            input logic go
+        );
+          localparam logic [1:0] P = 2'd0;
+          localparam logic [1:0] Q = 2'd1;
+          localparam logic [1:0] R = 2'd2;
+        
+          logic [1:0] state_q, state_d;
+        
+ 000022   always_comb begin
+ 000022     state_d = state_q;
+%000002     if (state_q == P) begin
+%000001       if (go) state_d = Q;
+            end
+            // A write to part of the next-state variable
+%000001     else if (state_q == Q) begin
+%000001       state_d[1] = 1'b1;
+%000001       if (go) state_d = P;
+            end
+~000019     else if (state_q == R) state_d = P;
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= P;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_no_target_bad (
+            input logic clk,
+            input logic rst,
+            input logic go,
+            output logic busy
+        );
+          typedef enum logic {
+            P = 1'b0,
+            Q = 1'b1
+          } state_t;
+        
+          state_t state_q, state_d;
+        
+ 000022   always_comb begin
+ 000022     state_d = state_q;
+ 000022     busy = 1'b0;
+%000002     if (state_q == P) begin
+%000001       if (go) state_d = Q;
+            end
+            // No constant target: every branch needs one, as before
+~000020     else if (state_q == Q) begin
+ 000020       busy = 1'b1;
+ 000020       state_d = state_q;
+            end
+          end
+        
+ 000021   always_ff @(posedge clk) begin
+~000020     if (rst) state_q <= P;
+ 000020     else state_q <= state_d;
+          end
+        endmodule
+        
+        module t (
+            input logic clk
+        );
+%000001   int cyc = 0;
+          logic busy;
+          logic busy_bad;
+          logic [1:0] count;
+        
+          // Inputs as functions of the cycle, sampled at the next clock edge
+          wire rst = cyc == 0;
+          wire start = cyc == 1 || cyc == 8 || cyc == 11 || cyc == 14;
+          wire stall = cyc == 4 || cyc == 9 || cyc == 11;
+          wire done = cyc == 6 || cyc == 10 || cyc == 13;
+          wire err = cyc == 9 || cyc == 10 || cyc == 14;
+        
+          fsm_twoproc twoproc_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .stall(stall),
+              .done(done),
+              .busy(busy)
+          );
+          fsm_oneblock oneblock_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .done(done),
+              .count(count)
+          );
+          fsm_localparam localparam_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .err(err)
+          );
+          fsm_folded folded_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .err(err)
+          );
+          fsm_ternary_chain ternary_chain_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .err(err)
+          );
+          fsm_unknown_target_bad unknown_target_bad_u (
+              .clk(clk),
+              .rst(rst),
+              .go(start),
+              .dyn(2'd2)
+          );
+          fsm_task_bad task_bad_u (
+              .clk(clk),
+              .rst(rst),
+              .go(start)
+          );
+          fsm_part_select_bad part_select_bad_u (
+              .clk(clk),
+              .rst(rst),
+              .go(start)
+          );
+          fsm_no_target_bad no_target_bad_u (
+              .clk(clk),
+              .rst(rst),
+              .go(start),
+              .busy(busy_bad)
+          );
+        
+ 000021   always @(posedge clk) begin
+ 000021     cyc <= cyc + 1;
+~000020     if (cyc == 20) begin
+%000001       $write("*-* All Finished *-*\n");
+%000001       $finish;
+            end
+          end
+        endmodule
+        
