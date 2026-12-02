@@ -123,7 +123,8 @@ module t (
     repeat (3) @(negedge clk);
 
     `checkd(or_fail_pass, 0);
-    `checkd(or_fail_count, 0);
+    // Both operands of the 'or' fail at +1, so the attempt fails (IEEE 1800-2023 16.9.7)
+    `checkd(or_fail_count, 1);
     `checkd(or_both_pass, 1);
     `checkd(or_both_fail, 0);
     `checkd(cross_hits, 0);
