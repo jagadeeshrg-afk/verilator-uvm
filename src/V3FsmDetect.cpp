@@ -443,6 +443,33 @@ struct FsmIfChainCandidate final {
     AstNode* defaultStmtsp = nullptr;  // Optional final else body
 };
 
+// One constant a case item may assign to the next-state variable
+struct FsmItemTarget final {
+    FsmStateValue value;  // Encoded target state
+    AstConst* constp = nullptr;  // Target constant
+    AstNodeAssign* assp = nullptr;  // Assignment that sets it
+};
+
+// The values a case item's body may leave in the next-state variable: its
+// distinct constant targets, and whether some path may keep the state (no
+// assignment on that path, or an explicit hold such as 'state_d = state_q').
+// A hold is a self-loop, so it never becomes an arc.
+struct FsmItemTargets final {
+    std::vector<FsmItemTarget> consts;  // Distinct targets, in source order
+    bool holds = true;  // Some path keeps the state
+
+    void addConst(const FsmItemTarget& target) {
+        for (const FsmItemTarget& existing : consts) {
+            if (existing.value == target.value) return;
+        }
+        consts.push_back(target);
+    }
+    void merge(const FsmItemTargets& other) {
+        for (const FsmItemTarget& target : other.consts) addConst(target);
+        holds = holds || other.holds;
+    }
+};
+
 // Aliases are accepted only when they are equivalent to spelling the state
 // comparison inline; this avoids inferring FSM semantics from arbitrary logic.
 using FsmAliasMap = std::unordered_map<const AstVarScope*, FsmStateComparison>;
@@ -825,7 +852,7 @@ class FsmDetectVisitor final : public VNVisitor {
                     continue;
                 }
                 AstNode* const warnNodep = FsmDetectVisitor::caseSupportedTransitionNode(
-                    casep, reg.nextVscp(), reg.inclCond());
+                    casep, reg.nextVscp(), reg.stateVscp(), reg.inclCond());
                 if (!warnNodep) continue;
                 match.matchedp = &reg;
                 match.warnNodep = warnNodep;
@@ -871,8 +898,8 @@ class FsmDetectVisitor final : public VNVisitor {
                             stmtsp, casep, reg.stateVscp(), reg.nextVscp())) {
                         return false;
                     }
-                    return FsmDetectVisitor::caseSupportedTransitionNode(casep, reg.nextVscp(),
-                                                                         reg.inclCond());
+                    return FsmDetectVisitor::caseSupportedTransitionNode(
+                        casep, reg.nextVscp(), reg.stateVscp(), reg.inclCond());
                 });
         }
     };
@@ -1136,8 +1163,116 @@ class FsmDetectVisitor final : public VNVisitor {
         return assp && condConstTargets(assp->rhsp(), thenValue, elseValue);
     }
 
+    // Leaves of a value assigned to the next-state variable: constants, holds
+    // (the state register itself), and the variable's current values when it
+    // reads itself. Every leaf of a nested ternary counts. False for any other
+    // leaf, as the targets are then unknown.
+    static bool collectTargetLeaves(AstNodeExpr* exprp, AstNodeAssign* assp,
+                                    AstVarScope* assignVscp, AstVarScope* holdVscp,
+                                    const FsmItemTargets& current, FsmItemTargets& result) {
+        if (AstCond* const condp = VN_CAST(exprp, Cond)) {
+            return collectTargetLeaves(condp->thenp(), assp, assignVscp, holdVscp, current,
+                                       result)
+                   && collectTargetLeaves(condp->elsep(), assp, assignVscp, holdVscp, current,
+                                          result);
+        }
+        if (AstVarRef* const vrefp = VN_CAST(exprp, VarRef)) {
+            if (vrefp->varScopep() == holdVscp) {
+                result.holds = true;
+                return true;
+            }
+            if (vrefp->varScopep() != assignVscp) return false;
+            result.merge(current);
+            return true;
+        }
+        FsmItemTarget target;
+        if (constValueStatus(exprp, target.value) != ConstValueStatus::OK) return false;
+        target.constp = VN_AS(exprp, Const);
+        target.assp = assp;
+        result.addConst(target);
+        return true;
+    }
+
+    // Whether a statement that is not an assignment, if or case may change
+    // 'vscp': it writes it, or it calls a task, which is not inlined yet and
+    // may write it from the task body.
+    static bool mayWriteVar(AstNode* nodep, AstVarScope* vscp) {
+        return nodep->exists([vscp](const AstNode* np) {
+            if (VN_IS(np, StmtExpr)) return true;
+            const AstVarRef* const refp = VN_CAST(np, VarRef);
+            return refp && refp->varScopep() == vscp && refp->access().isWriteOrRW();
+        });
+    }
+
+    // Values the next-state variable may hold after 'stmtsp' runs, starting
+    // from 'targets'. Assignments may be anywhere in the statement list, under
+    // if/else and under nested case statements. False when some path assigns a
+    // value that is neither a constant nor a hold, writes only part of the
+    // variable, or jumps; the item's targets are then unknown.
+    static bool collectItemTargets(AstNode* stmtsp, AstVarScope* assignVscp,
+                                   AstVarScope* holdVscp, FsmItemTargets& targets,
+                                   AstNodeAssign*& firstAsspr) {
+        for (AstNode* nodep = stmtsp; nodep; nodep = nodep->nextp()) {
+            if (isIgnorableStmt(nodep)) continue;
+            if (AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign)) {
+                AstVarRef* const lhsp = VN_CAST(assp->lhsp(), VarRef);
+                if (!lhsp || lhsp->varScopep() != assignVscp) {
+                    if (mayWriteVar(assp->lhsp(), assignVscp)) return false;
+                    continue;
+                }
+                FsmItemTargets assigned;
+                assigned.holds = false;
+                if (!collectTargetLeaves(assp->rhsp(), assp, assignVscp, holdVscp, targets,
+                                         assigned)) {
+                    return false;
+                }
+                if (!firstAsspr && !assigned.consts.empty()) firstAsspr = assp;
+                targets = assigned;
+            } else if (AstIf* const ifp = VN_CAST(nodep, If)) {
+                FsmItemTargets elseTargets = targets;
+                if (!collectItemTargets(ifp->thensp(), assignVscp, holdVscp, targets, firstAsspr)
+                    || !collectItemTargets(ifp->elsesp(), assignVscp, holdVscp, elseTargets,
+                                           firstAsspr)) {
+                    return false;
+                }
+                targets.merge(elseTargets);
+            } else if (AstCase* const casep = VN_CAST(nodep, Case)) {
+                FsmItemTargets merged;
+                merged.holds = false;
+                bool hasDefault = false;
+                for (AstCaseItem* const itemp : casep->itemspList()) {
+                    hasDefault = hasDefault || itemp->isDefault();
+                    FsmItemTargets itemTargets = targets;
+                    if (!collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, itemTargets,
+                                            firstAsspr)) {
+                        return false;
+                    }
+                    merged.merge(itemTargets);
+                }
+                // Without a default, no item may match
+                if (!hasDefault) merged.merge(targets);
+                targets = merged;
+            } else if (VN_IS(nodep, JumpGo) || mayWriteVar(nodep, assignVscp)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Constant targets of a case item whose transitions are written under
+    // if/else, nested case statements or ternaries, or among other statements.
+    // False if some target is unknown, or there is no constant target.
+    static bool caseItemTargets(AstCaseItem* itemp, AstVarScope* assignVscp,
+                                AstVarScope* holdVscp, FsmItemTargets& targets,
+                                AstNodeAssign*& firstAsspr) {
+        targets = FsmItemTargets{};
+        firstAsspr = nullptr;
+        return collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, targets, firstAsspr)
+               && !targets.consts.empty();
+    }
+
     static AstNode* caseItemSupportedArcNode(AstCaseItem* itemp, AstVarScope* stateVscp,
-                                             bool inclCond) {
+                                             AstVarScope* holdVscp, bool inclCond) {
         if (itemp->isDefault()) {
             if (!inclCond) return nullptr;
         }
@@ -1154,15 +1289,20 @@ class FsmDetectVisitor final : public VNVisitor {
         if (ifStateConstAssign(itemp->stmtsp(), stateVscp, thenValue, elseValue)) {
             return singleMeaningfulBranch(itemp->stmtsp());
         }
+        FsmItemTargets targets;
+        AstNodeAssign* firstAssp = nullptr;
+        if (caseItemTargets(itemp, stateVscp, holdVscp, targets, firstAssp)) return firstAssp;
         return nullptr;
     }
 
     // Combinational transition blocks are paired only through supported case
-    // items that assign to the recorded next-state variable.
+    // items that assign to the recorded next-state variable. 'holdVscp' is the
+    // state register: assigning it to the next-state variable keeps the state.
     static AstNode* caseSupportedTransitionNode(AstCase* casep, AstVarScope* stateVscp,
-                                                bool inclCond) {
+                                                AstVarScope* holdVscp, bool inclCond) {
         for (AstCaseItem* const itemp : casep->itemspList()) {
-            if (AstNode* const nodep = caseItemSupportedArcNode(itemp, stateVscp, inclCond))
+            if (AstNode* const nodep
+                = caseItemSupportedArcNode(itemp, stateVscp, holdVscp, inclCond))
                 return nodep;
         }
         return nullptr;
@@ -1656,15 +1796,24 @@ class FsmDetectVisitor final : public VNVisitor {
                                   FsmStateSpace& stateSpace) {
         return collectStateSpaceFromValues(
             casep, stateVscp, resetArcs, stateSpace,
-            [casep, assignVscp, &stateSpace](const auto& visitValuep) {
+            [casep, stateVscp, assignVscp, &stateSpace](const auto& visitValuep) {
                 for (AstCaseItem* const itemp : casep->itemspList()) {
                     if (!itemp->isDefault()) {
                         for (AstNodeExpr* const condp : itemp->condspList()) {
                             if (!visitValuep(condp)) return false;
                         }
                     }
-                    if (AstNodeAssign* const assp
-                        = directStateAssign(itemp->stmtsp(), assignVscp)) {
+                    // The same targets emitCaseItemArcs uses: the direct forms
+                    // for a single statement, otherwise every assigned constant
+                    AstNodeAssign* const assp = directStateAssign(itemp->stmtsp(), assignVscp);
+                    FsmItemTargets targets;
+                    AstNodeAssign* firstAssp = nullptr;
+                    if (!(assp && singleMeaningfulStmt(itemp->stmtsp()))
+                        && caseItemTargets(itemp, assignVscp, stateVscp, targets, firstAssp)) {
+                        for (const FsmItemTarget& target : targets.consts) {
+                            if (!visitValuep(target.constp)) return false;
+                        }
+                    } else if (assp) {
                         FsmStateValue thenValue;
                         FsmStateValue elseValue;
                         AstCond* const condp = VN_CAST(assp->rhsp(), Cond);
@@ -1720,26 +1869,11 @@ class FsmDetectVisitor final : public VNVisitor {
             });
     }
 
-    // Extract supported case-item transitions in one place so the conservative
-    // policy for direct and ternary forms stays consistent. The false exits in
-    // this helper are deliberate subset boundaries: they document shapes we do
-    // not yet model in this PR and that future FSM-detection work may widen.
-    static bool emitCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
-                                 const FsmStateSpace& stateSpace, bool inclCond) {
-        std::vector<std::pair<string, FsmStateValue>> froms;
-        if (itemp->isDefault()) {
-            if (!inclCond) return false;
-            froms.emplace_back("default", FsmStateValue{});
-        } else {
-            for (AstNodeExpr* const condp : itemp->condspList()) {
-                FsmStateValue value;
-                if (constValueStatus(condp, value) != ConstValueStatus::OK) continue;
-                if (!validateKnownStateValue(condp, stateSpace, value, "source")) return true;
-                froms.emplace_back(labelForValue(stateSpace.labels, value), value);
-            }
-            if (froms.empty()) return false;
-        }
-
+    // The direct, ternary and if/else forms of a case item, which look only at
+    // its first statement. False if the item has none of these forms.
+    static bool emitSimpleCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
+                                       const FsmStateSpace& stateSpace,
+                                       const std::vector<std::pair<string, FsmStateValue>>& froms) {
         if (AstNodeAssign* const assp = directStateAssign(itemp->stmtsp(), stateVscp)) {
             FsmStateValue toValue;
             const ConstValueStatus status = constValueStatus(assp->rhsp(), toValue);
@@ -1771,6 +1905,63 @@ class FsmDetectVisitor final : public VNVisitor {
         }
 
         return false;
+    }
+
+    // Every constant the item may assign: under if/else, nested case statements
+    // and ternaries, and among other statements. False if a target is unknown.
+    static bool emitAssignedCaseItemArcs(
+        FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp, AstVarScope* holdVscp,
+        const FsmStateSpace& stateSpace,
+        const std::vector<std::pair<string, FsmStateValue>>& froms) {
+        FsmItemTargets targets;
+        AstNodeAssign* firstAssp = nullptr;
+        if (!caseItemTargets(itemp, stateVscp, holdVscp, targets, firstAssp)) return false;
+        for (const FsmItemTarget& target : targets.consts) {
+            if (!validateKnownStateValue(target.assp, stateSpace, target.value, "target")) {
+                return true;
+            }
+        }
+        // A target reached on every path is unconditional
+        const bool isCond = targets.holds || targets.consts.size() > 1;
+        for (const FsmItemTarget& target : targets.consts) {
+            for (const std::pair<string, FsmStateValue>& from : froms) {
+                graph.addArc(from.second, target.value, false, isCond, itemp->isDefault(),
+                             target.assp->fileline());
+            }
+        }
+        return true;
+    }
+
+    // Extract supported case-item transitions in one place so the conservative
+    // policy for each form stays consistent. The false exits in this helper
+    // are deliberate subset boundaries: they document shapes we do not yet
+    // model and that future FSM-detection work may widen.
+    static bool emitCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
+                                 AstVarScope* holdVscp, const FsmStateSpace& stateSpace,
+                                 bool inclCond) {
+        std::vector<std::pair<string, FsmStateValue>> froms;
+        if (itemp->isDefault()) {
+            if (!inclCond) return false;
+            froms.emplace_back("default", FsmStateValue{});
+        } else {
+            for (AstNodeExpr* const condp : itemp->condspList()) {
+                FsmStateValue value;
+                if (constValueStatus(condp, value) != ConstValueStatus::OK) continue;
+                if (!validateKnownStateValue(condp, stateSpace, value, "source")) return true;
+                froms.emplace_back(labelForValue(stateSpace.labels, value), value);
+            }
+            if (froms.empty()) return false;
+        }
+
+        // The first-statement forms are exact for a single statement; with
+        // more statements a later assignment may change the target
+        if (singleMeaningfulStmt(itemp->stmtsp())) {
+            return emitSimpleCaseItemArcs(graph, itemp, stateVscp, stateSpace, froms)
+                   || emitAssignedCaseItemArcs(graph, itemp, stateVscp, holdVscp, stateSpace,
+                                               froms);
+        }
+        return emitAssignedCaseItemArcs(graph, itemp, stateVscp, holdVscp, stateSpace, froms)
+               || emitSimpleCaseItemArcs(graph, itemp, stateVscp, stateSpace, froms);
     }
 
     static void emitBranchArcs(FsmGraph& graph, const FsmIfBranch& branch, AstVarScope* stateVscp,
@@ -1862,7 +2053,7 @@ class FsmDetectVisitor final : public VNVisitor {
             addResetArcs(*entry.graphp, reg.resetArcs(), stateSpace);
         }
         for (AstCaseItem* const itemp : casep->itemspList()) {
-            emitCaseItemArcs(*entry.graphp, itemp, assignVscp, stateSpace,
+            emitCaseItemArcs(*entry.graphp, itemp, assignVscp, stateVscp, stateSpace,
                              entry.graphp->inclCond());
         }
     }

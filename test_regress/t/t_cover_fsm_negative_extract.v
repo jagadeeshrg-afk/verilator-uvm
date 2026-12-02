@@ -580,10 +580,10 @@ module t (
   end
 
   // The grouped S0/dyn_case arm keeps the supported S0 baseline while the
-  // non-constant case item is skipped. The S1 and default arms are
-  // deliberately unsupported extractor shapes: one has two meaningful
-  // statements, the other writes a different lhs first. Coverage should ignore
-  // those arcs rather than guessing.
+  // non-constant case item is skipped. The S1 arm has two meaningful
+  // statements, so the first-statement forms miss it and the branch analysis
+  // models it. The default arm writes a different lhs first and, without
+  // fsm_arc_include_cond, gets no arcs.
   always_ff @(posedge clk) begin
     if (cyc == 0) begin
       state <= S0;

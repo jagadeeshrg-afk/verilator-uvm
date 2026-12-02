@@ -14,10 +14,10 @@ import vltest_bootstrap
 test.scenarios('simulator')
 
 # This test is intentionally "half supported": one case item is a simple
-# direct state assignment, while the others use shapes the extractor should
-# ignore (multiple meaningful statements or assignment to a non-state lhs).
-# That lets us hit the conservative negative branches in directStateAssign()
-# and singleMeaningfulStmt() without changing user-visible behavior.
+# direct state assignment, one has two meaningful statements (modeled by the
+# branch analysis, not the first-statement forms), and the default item
+# assigns a non-state lhs first. That hits the conservative negative branches
+# in directStateAssign() and singleMeaningfulStmt().
 test.compile(verilator_flags2=['--cc --coverage-fsm'])
 
 test.execute()

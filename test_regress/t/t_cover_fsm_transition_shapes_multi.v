@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: CC0-1.0
 
 // Group unsupported extraction shapes that must compile and run cleanly while
-// emitting no FSM coverage points at all.
+// emitting no FSM coverage points, except fsm_normalized_if_noelse_bad below.
 
 module fsm_caseitem_varrhs_bad (
     input logic clk
@@ -263,6 +263,8 @@ module fsm_combo_sel_expr_bad (
   end
 endmodule
 
+// The first-statement forms reject the empty then-branch; the branch analysis
+// then models the else arm, so this FSM gets an S0->S1 arc
 module fsm_normalized_if_noelse_bad (
     input logic clk
 );
