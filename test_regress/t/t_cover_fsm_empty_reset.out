@@ -94,6 +94,14 @@
 %000002     if (rst) begin
             end
 %000004     else if (state == WAITING) begin
+        // [FSM coverage]
+%000001        // [fsm_arc t.inline_u.state::COLLECTING->SENDING]
+%000001        // [fsm_arc t.inline_u.state::SENDING->WAITING]
+%000001        // [fsm_arc t.inline_u.state::WAITING->COLLECTING]
+%000000        // [fsm_arc t.inline_u.state::WAITING->SENDING]
+%000001        // [fsm_state t.inline_u.state::COLLECTING]
+%000001        // [fsm_state t.inline_u.state::SENDING]
+%000002        // [fsm_state t.inline_u.state::WAITING]
 %000003       if (input_valid) begin
 %000001         saved_data <= input_data;
 %000001         state <= input_last ? SENDING : COLLECTING;

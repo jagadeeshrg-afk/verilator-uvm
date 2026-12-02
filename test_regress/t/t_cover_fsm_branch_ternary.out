@@ -1,0 +1,390 @@
+//      // verilator_coverage annotation
+        // DESCRIPTION: Verilator: FSM coverage arcs from ternaries that branch coverage rewrites
+        //
+        // This file ONLY is placed under the Creative Commons Public Domain.
+        // SPDX-FileCopyrightText: 2026 Wilson Snyder
+        // SPDX-License-Identifier: CC0-1.0
+        
+        // With branch coverage, Verilator rewrites a ternary into an if/else that
+        // sets a temporary, then copies the temporary into the next-state variable.
+        // Arcs still come from every constant the temporary may hold: nested
+        // ternaries, ternaries under an if or after other statements, in case items,
+        // if-chain branches and one-block FSMs. A value written by a nonblocking
+        // assignment, or a temporary not set on every path, still gives no arc.
+        
+        module fsm_case (
+ 000017     input logic clk,
+%000001     input logic rst,
+%000004     input logic start,
+%000002     input logic fast,
+%000002     input logic err,
+%000001     output logic busy
+        );
+          typedef enum logic [2:0] {
+            IDLE = 3'd0,
+            LOAD = 3'd1,
+            RUN = 3'd2,
+            DONE = 3'd3,
+            FAIL = 3'd4
+          } state_t;
+        
+%000002   state_t state_q, state_d;
+        
+ 000018   always_comb begin
+ 000018     state_d = state_q;
+ 000018     busy = 1'b0;
+~000018     case (state_q)
+        // [FSM coverage]
+%000001        // [fsm_arc t.case_u.state_q::DONE->IDLE]
+%000001        // [fsm_arc t.case_u.state_q::FAIL->IDLE]
+%000001        // [fsm_arc t.case_u.state_q::IDLE->LOAD]
+%000001        // [fsm_arc t.case_u.state_q::IDLE->RUN]
+%000000        // [fsm_arc t.case_u.state_q::LOAD->IDLE]
+%000001        // [fsm_arc t.case_u.state_q::LOAD->RUN]
+%000001        // [fsm_arc t.case_u.state_q::RUN->DONE]
+%000001        // [fsm_arc t.case_u.state_q::RUN->FAIL]
+%000000        // [fsm_arc t.case_u.state_q::RUN->IDLE]
+%000001        // [fsm_state t.case_u.state_q::DONE]
+%000001        // [fsm_state t.case_u.state_q::FAIL]
+%000003        // [fsm_state t.case_u.state_q::IDLE]
+%000001        // [fsm_state t.case_u.state_q::LOAD]
+%000002        // [fsm_state t.case_u.state_q::RUN]
+              // A nested ternary
+~000013       IDLE: state_d = start ? (fast ? RUN : LOAD) : IDLE;
+              // A ternary after another statement
+%000004       LOAD: begin
+%000004         busy = 1'b1;
+%000004         state_d = fast ? RUN : LOAD;
+              end
+              // A ternary under an if
+%000005       RUN: if (start) state_d = err ? FAIL : DONE;
+              // A ternary of the state register and a constant
+~000013       DONE: state_d = start ? state_q : IDLE;
+%000001       default: state_d = IDLE;
+            endcase
+          end
+        
+ 000017   always_ff @(posedge clk) begin
+~000016     if (rst) state_q <= IDLE;
+ 000016     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_ifchain (
+ 000017     input logic clk,
+%000001     input logic rst,
+%000004     input logic start,
+%000002     input logic fast,
+%000002     input logic err
+        );
+          typedef enum logic [1:0] {
+            IDLE = 2'd0,
+            RUN = 2'd1,
+            DONE = 2'd2,
+            FAIL = 2'd3
+          } state_t;
+        
+%000003   state_t state_q, state_d;
+        
+ 000018   always_comb begin
+ 000018     state_d = state_q;
+~000011     if (state_q == IDLE) begin
+        // [FSM coverage]
+%000002        // [fsm_arc t.ifchain_u.state_q::DONE->IDLE]
+%000001        // [fsm_arc t.ifchain_u.state_q::FAIL->IDLE]
+%000001        // [fsm_arc t.ifchain_u.state_q::IDLE->DONE]
+%000002        // [fsm_arc t.ifchain_u.state_q::IDLE->RUN]
+%000001        // [fsm_arc t.ifchain_u.state_q::RUN->DONE]
+%000001        // [fsm_arc t.ifchain_u.state_q::RUN->FAIL]
+%000000        // [fsm_arc t.ifchain_u.state_q::RUN->IDLE]
+%000002        // [fsm_state t.ifchain_u.state_q::DONE]
+%000001        // [fsm_state t.ifchain_u.state_q::FAIL]
+%000004        // [fsm_state t.ifchain_u.state_q::IDLE]
+%000002        // [fsm_state t.ifchain_u.state_q::RUN]
+%000008       if (start) state_d = fast ? DONE : RUN;
+            end
+%000004     else if (state_q == RUN) state_d = err ? FAIL : (fast ? DONE : RUN);
+%000002     else if (state_q == DONE) state_d = IDLE;
+%000001     else if (state_q == FAIL) begin
+%000001       if (!err) state_d = IDLE;
+            end
+          end
+        
+ 000017   always_ff @(posedge clk) begin
+~000016     if (rst) state_q <= IDLE;
+ 000016     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_oneblock (
+ 000017     input logic clk,
+%000001     input logic rst,
+%000002     input logic valid,
+%000002     input logic last,
+%000002     input logic ready,
+%000009     input logic [3:0] data_i,
+%000001     output logic [3:0] data_o
+        );
+          typedef enum logic [1:0] {
+            WAITING = 2'd0,
+            COLLECTING = 2'd1,
+            SENDING = 2'd2
+          } state_t;
+        
+%000002   state_t state;
+        
+ 000017   always_ff @(posedge clk) begin
+%000001     if (rst) state <= WAITING;
+~000011     else if (state == WAITING) begin
+        // [FSM coverage]
+%000001        // [fsm_arc t.oneblock_u.state::COLLECTING->SENDING]
+%000000        // [fsm_arc t.oneblock_u.state::COLLECTING->WAITING]
+%000002        // [fsm_arc t.oneblock_u.state::SENDING->WAITING]
+%000001        // [fsm_arc t.oneblock_u.state::WAITING->COLLECTING]
+%000001        // [fsm_arc t.oneblock_u.state::WAITING->SENDING]
+%000001        // [fsm_state t.oneblock_u.state::COLLECTING]
+%000002        // [fsm_state t.oneblock_u.state::SENDING]
+%000003        // [fsm_state t.oneblock_u.state::WAITING]
+%000009       if (valid) begin
+%000002         data_o <= data_i;
+%000002         state <= last ? SENDING : COLLECTING;
+              end
+            end
+%000001     else if (state == COLLECTING) begin
+%000001       if (valid && last) state <= SENDING;
+            end
+%000004     else if (state == SENDING) begin
+%000002       if (ready) state <= WAITING;
+            end
+          end
+        endmodule
+        
+        module fsm_localparam (
+ 000017     input logic clk,
+%000001     input logic rst,
+%000004     input logic start,
+%000002     input logic err
+        );
+          localparam logic [1:0] IDLE = 2'd0;
+          localparam logic [1:0] BUSY = 2'd1;
+          localparam logic [1:0] FAIL = 2'd2;
+        
+%000004   logic [1:0] state_q, state_d;
+        
+ 000018   always_comb begin
+ 000018     state_d = state_q;
+~000018     case (state_q)
+        // [FSM coverage]
+%000001        // [fsm_arc t.localparam_u.state_q::BUSY->FAIL]
+%000003        // [fsm_arc t.localparam_u.state_q::BUSY->IDLE]
+%000001        // [fsm_arc t.localparam_u.state_q::FAIL->IDLE]
+%000004        // [fsm_arc t.localparam_u.state_q::IDLE->BUSY]
+%000004        // [fsm_state t.localparam_u.state_q::BUSY]
+%000001        // [fsm_state t.localparam_u.state_q::FAIL]
+%000005        // [fsm_state t.localparam_u.state_q::IDLE]
+~000012       IDLE: if (start) state_d = BUSY;
+              // FAIL has no item of its own, so only this ternary makes it a state
+~000013       BUSY: if (!start) state_d = err ? FAIL : IDLE;
+%000001       default: state_d = IDLE;
+            endcase
+          end
+        
+ 000017   always_ff @(posedge clk) begin
+~000016     if (rst) state_q <= IDLE;
+ 000016     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_user_temp (
+ 000017     input logic clk,
+%000001     input logic rst,
+%000001     input logic go
+        );
+          typedef enum logic [1:0] {
+            P = 2'd0,
+            Q = 2'd1,
+            R = 2'd2
+          } state_t;
+        
+%000008   state_t state_q, state_d, next;
+        
+ 000018   always_comb begin
+ 000018     state_d = state_q;
+ 000018     next = state_q;
+~000018     case (state_q)
+        // [FSM coverage]
+%000001        // [fsm_arc t.user_temp_u.state_q::P->Q]
+%000007        // [fsm_arc t.user_temp_u.state_q::P->R]
+%000000        // [fsm_arc t.user_temp_u.state_q::Q->P]
+%000001        // [fsm_arc t.user_temp_u.state_q::Q->R]
+%000007        // [fsm_arc t.user_temp_u.state_q::R->P]
+%000008        // [fsm_state t.user_temp_u.state_q::P]
+%000001        // [fsm_state t.user_temp_u.state_q::Q]
+%000008        // [fsm_state t.user_temp_u.state_q::R]
+              // A next value worked out first, then copied
+%000009       P: begin
+%000009         next = go ? Q : R;
+%000009         state_d = next;
+              end
+%000001       Q: state_d = R;
+%000008       R: state_d = P;
+%000000       default: state_d = P;
+            endcase
+          end
+        
+ 000017   always_ff @(posedge clk) begin
+~000016     if (rst) state_q <= P;
+ 000016     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_nba_temp_bad (
+ 000017     input logic clk,
+%000001     input logic rst
+        );
+          typedef enum logic [1:0] {
+            P = 2'd0,
+            Q = 2'd1,
+            R = 2'd2
+          } state_t;
+        
+%000006   state_t state, next;
+        
+ 000017   always_ff @(posedge clk) begin
+~000016     if (rst) begin
+%000001       state <= P;
+%000001       next <= P;
+            end
+ 000016     else begin
+~000016       case (state)
+        // [FSM coverage]
+%000006        // [fsm_arc t.nba_temp_bad_u.state::P->Q]
+%000001        // [fsm_arc t.nba_temp_bad_u.state::Q->P]
+%000004        // [fsm_arc t.nba_temp_bad_u.state::R->P]
+%000006        // [fsm_state t.nba_temp_bad_u.state::P]
+%000006        // [fsm_state t.nba_temp_bad_u.state::Q]
+%000005        // [fsm_state t.nba_temp_bad_u.state::R]
+%000006         P: state <= Q;
+                // 'next' still holds its old value here, so this item gets no arc
+%000006         Q: begin
+%000006           next <= R;
+%000006           state <= next;
+                end
+%000004         default: state <= P;
+              endcase
+            end
+          end
+        endmodule
+        
+        module fsm_partial_temp_bad (
+ 000017     input logic clk,
+%000001     input logic rst,
+%000001     input logic go
+        );
+          typedef enum logic [1:0] {
+            P = 2'd0,
+            Q = 2'd1,
+            R = 2'd2
+          } state_t;
+        
+%000002   state_t state_q, state_d, next;
+        
+ 000018   always_comb begin
+ 000018     state_d = state_q;
+ 000018     next = state_q;
+~000018     case (state_q)
+        // [FSM coverage]
+%000002        // [fsm_arc t.partial_temp_bad_u.state_q::P->Q]
+%000000        // [fsm_arc t.partial_temp_bad_u.state_q::Q->P]
+%000001        // [fsm_arc t.partial_temp_bad_u.state_q::R->P]
+%000002        // [fsm_state t.partial_temp_bad_u.state_q::P]
+%000002        // [fsm_state t.partial_temp_bad_u.state_q::Q]
+%000001        // [fsm_state t.partial_temp_bad_u.state_q::R]
+%000003       P: state_d = Q;
+              // 'next' is not set on every path through this item, so this item
+              // gets no arc
+ 000014       Q: begin
+~000013         if (go) next = R;
+ 000014         state_d = next;
+              end
+%000001       default: state_d = P;
+            endcase
+          end
+        
+ 000017   always_ff @(posedge clk) begin
+~000016     if (rst) state_q <= P;
+ 000016     else state_q <= state_d;
+          end
+        endmodule
+        
+        module t (
+ 000017     input logic clk
+        );
+%000001   int cyc = 0;
+%000001   logic busy;
+%000001   logic [3:0] data_o;
+        
+          // Inputs as functions of the cycle, sampled at the next clock edge
+%000001   wire rst = cyc == 0;
+~000013   wire start = cyc == 1 || cyc == 5 || cyc == 9 || cyc == 11 || cyc == 12;
+~000016   wire fast = cyc == 5 || cyc == 11;
+~000015   wire err = cyc == 3 || cyc == 12 || cyc == 13;
+%000001   wire go = cyc == 3;
+~000015   wire valid = cyc == 1 || cyc == 2 || cyc == 6;
+~000016   wire last = cyc == 2 || cyc == 6;
+~000016   wire ready = cyc == 4 || cyc == 8;
+        
+          fsm_case case_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .fast(fast),
+              .err(err),
+              .busy(busy)
+          );
+          fsm_ifchain ifchain_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .fast(fast),
+              .err(err)
+          );
+          fsm_oneblock oneblock_u (
+              .clk(clk),
+              .rst(rst),
+              .valid(valid),
+              .last(last),
+              .ready(ready),
+              .data_i(cyc[3:0]),
+              .data_o(data_o)
+          );
+          fsm_localparam localparam_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .err(err)
+          );
+          fsm_user_temp user_temp_u (
+              .clk(clk),
+              .rst(rst),
+              .go(go)
+          );
+          fsm_nba_temp_bad nba_temp_bad_u (
+              .clk(clk),
+              .rst(rst)
+          );
+          fsm_partial_temp_bad partial_temp_bad_u (
+              .clk(clk),
+              .rst(rst),
+              .go(go)
+          );
+        
+ 000017   always @(posedge clk) begin
+ 000017     cyc <= cyc + 1;
+~000016     if (cyc == 16) begin
+%000001       $write("*-* All Finished *-*\n");
+%000001       $finish;
+            end
+          end
+        endmodule
+        

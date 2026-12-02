@@ -471,6 +471,11 @@ struct FsmItemTargets final {
     }
 };
 
+// Values that blocking assignments earlier in the same case item or if-chain
+// branch left in other variables, such as the temporary that branch coverage
+// turns a ternary into. A variable that is missing has an unknown value.
+using FsmTempTargets = std::unordered_map<const AstVarScope*, FsmItemTargets>;
+
 // Aliases are accepted only when they are equivalent to spelling the state
 // comparison inline; this avoids inferring FSM semantics from arbitrary logic.
 using FsmAliasMap = std::unordered_map<const AstVarScope*, FsmStateComparison>;
@@ -1165,25 +1170,32 @@ class FsmDetectVisitor final : public VNVisitor {
     }
 
     // Leaves of a value assigned to the next-state variable: constants, holds
-    // (the state register itself), and the variable's current values when it
-    // reads itself. Every leaf of a nested ternary counts. False for any other
-    // leaf, as the targets are then unknown.
+    // (the state register itself), the variable's current values when it
+    // reads itself, and the values of a temporary in 'temps'. Every leaf of a
+    // nested ternary counts. False for any other leaf, as the targets are then
+    // unknown.
     static bool collectTargetLeaves(AstNodeExpr* exprp, AstNodeAssign* assp,
                                     AstVarScope* assignVscp, AstVarScope* holdVscp,
-                                    const FsmItemTargets& current, FsmItemTargets& result) {
+                                    const FsmItemTargets& current, const FsmTempTargets& temps,
+                                    FsmItemTargets& result) {
         if (AstCond* const condp = VN_CAST(exprp, Cond)) {
-            return collectTargetLeaves(condp->thenp(), assp, assignVscp, holdVscp, current,
+            return collectTargetLeaves(condp->thenp(), assp, assignVscp, holdVscp, current, temps,
                                        result)
                    && collectTargetLeaves(condp->elsep(), assp, assignVscp, holdVscp, current,
-                                          result);
+                                          temps, result);
         }
         if (AstVarRef* const vrefp = VN_CAST(exprp, VarRef)) {
             if (vrefp->varScopep() == holdVscp) {
                 result.holds = true;
                 return true;
             }
-            if (vrefp->varScopep() != assignVscp) return false;
-            result.merge(current);
+            if (vrefp->varScopep() == assignVscp) {
+                result.merge(current);
+                return true;
+            }
+            const FsmTempTargets::const_iterator it = temps.find(vrefp->varScopep());
+            if (it == temps.end()) return false;
+            result.merge(it->second);
             return true;
         }
         FsmItemTarget target;
@@ -1205,25 +1217,69 @@ class FsmDetectVisitor final : public VNVisitor {
         });
     }
 
+    // Forget the temporaries that 'nodep' may write
+    static void forgetTemps(AstNode* nodep, FsmTempTargets& temps) {
+        if (temps.empty()) return;
+        nodep->foreach([&temps](const AstVarRef* refp) {
+            if (refp->access().isWriteOrRW()) temps.erase(refp->varScopep());
+        });
+    }
+
+    // Keep the temporaries known on both paths, with the values of either
+    static void mergeTemps(FsmTempTargets& temps, const FsmTempTargets& other) {
+        for (FsmTempTargets::iterator it = temps.begin(); it != temps.end();) {
+            const FsmTempTargets::const_iterator otherIt = other.find(it->first);
+            if (otherIt == other.end()) {
+                it = temps.erase(it);
+            } else {
+                it->second.merge(otherIt->second);
+                ++it;
+            }
+        }
+    }
+
+    // Track what a blocking assignment writes to a whole variable other than
+    // the next-state variable, such as the temporary that branch coverage
+    // turns a ternary into. Any other write makes the variable unknown: a
+    // nonblocking write, for one, is not seen until the block ends.
+    static void trackTemp(AstNodeAssign* assp, AstVarScope* assignVscp, AstVarScope* holdVscp,
+                          const FsmItemTargets& targets, FsmTempTargets& temps) {
+        AstVarRef* const lhsp = VN_CAST(assp->lhsp(), VarRef);
+        if (!lhsp || !VN_IS(assp, Assign)) {
+            forgetTemps(assp->lhsp(), temps);
+            return;
+        }
+        FsmItemTargets values;
+        values.holds = false;
+        if (collectTargetLeaves(assp->rhsp(), assp, assignVscp, holdVscp, targets, temps,
+                                values)) {
+            temps[lhsp->varScopep()] = values;
+        } else {
+            temps.erase(lhsp->varScopep());
+        }
+    }
+
     // Values the next-state variable may hold after 'stmtsp' runs, starting
     // from 'targets'. Assignments may be anywhere in the statement list, under
-    // if/else and under nested case statements. False when some path assigns a
-    // value that is neither a constant nor a hold, writes only part of the
+    // if/else and under nested case statements, and may copy a temporary that
+    // a blocking assignment set before ('temps'). False when some path assigns
+    // a value that is neither a constant nor a hold, writes only part of the
     // variable, or jumps; the item's targets are then unknown.
     static bool collectItemTargets(AstNode* stmtsp, AstVarScope* assignVscp,
                                    AstVarScope* holdVscp, FsmItemTargets& targets,
-                                   AstNodeAssign*& firstAsspr) {
+                                   FsmTempTargets& temps, AstNodeAssign*& firstAsspr) {
         for (AstNode* nodep = stmtsp; nodep; nodep = nodep->nextp()) {
             if (isIgnorableStmt(nodep)) continue;
             if (AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign)) {
                 AstVarRef* const lhsp = VN_CAST(assp->lhsp(), VarRef);
                 if (!lhsp || lhsp->varScopep() != assignVscp) {
                     if (mayWriteVar(assp->lhsp(), assignVscp)) return false;
+                    trackTemp(assp, assignVscp, holdVscp, targets, temps);
                     continue;
                 }
                 FsmItemTargets assigned;
                 assigned.holds = false;
-                if (!collectTargetLeaves(assp->rhsp(), assp, assignVscp, holdVscp, targets,
+                if (!collectTargetLeaves(assp->rhsp(), assp, assignVscp, holdVscp, targets, temps,
                                          assigned)) {
                     return false;
                 }
@@ -1231,30 +1287,49 @@ class FsmDetectVisitor final : public VNVisitor {
                 targets = assigned;
             } else if (AstIf* const ifp = VN_CAST(nodep, If)) {
                 FsmItemTargets elseTargets = targets;
-                if (!collectItemTargets(ifp->thensp(), assignVscp, holdVscp, targets, firstAsspr)
+                FsmTempTargets elseTemps = temps;
+                if (!collectItemTargets(ifp->thensp(), assignVscp, holdVscp, targets, temps,
+                                        firstAsspr)
                     || !collectItemTargets(ifp->elsesp(), assignVscp, holdVscp, elseTargets,
-                                           firstAsspr)) {
+                                           elseTemps, firstAsspr)) {
                     return false;
                 }
                 targets.merge(elseTargets);
+                mergeTemps(temps, elseTemps);
             } else if (AstCase* const casep = VN_CAST(nodep, Case)) {
                 FsmItemTargets merged;
                 merged.holds = false;
+                FsmTempTargets mergedTemps;
+                bool anyPath = false;
+                const auto addPath = [&](const FsmItemTargets& pathTargets,
+                                         const FsmTempTargets& pathTemps) {
+                    merged.merge(pathTargets);
+                    if (anyPath) {
+                        mergeTemps(mergedTemps, pathTemps);
+                    } else {
+                        mergedTemps = pathTemps;
+                        anyPath = true;
+                    }
+                };
                 bool hasDefault = false;
                 for (AstCaseItem* const itemp : casep->itemspList()) {
                     hasDefault = hasDefault || itemp->isDefault();
                     FsmItemTargets itemTargets = targets;
+                    FsmTempTargets itemTemps = temps;
                     if (!collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, itemTargets,
-                                            firstAsspr)) {
+                                            itemTemps, firstAsspr)) {
                         return false;
                     }
-                    merged.merge(itemTargets);
+                    addPath(itemTargets, itemTemps);
                 }
                 // Without a default, no item may match
-                if (!hasDefault) merged.merge(targets);
+                if (!hasDefault) addPath(targets, temps);
                 targets = merged;
+                temps = mergedTemps;
             } else if (VN_IS(nodep, JumpGo) || mayWriteVar(nodep, assignVscp)) {
                 return false;
+            } else {
+                forgetTemps(nodep, temps);
             }
         }
         return true;
@@ -1268,7 +1343,8 @@ class FsmDetectVisitor final : public VNVisitor {
                             FsmItemTargets& targets, AstNodeAssign*& firstAsspr) {
         targets = FsmItemTargets{};
         firstAsspr = nullptr;
-        return collectItemTargets(stmtsp, assignVscp, holdVscp, targets, firstAsspr)
+        FsmTempTargets temps;
+        return collectItemTargets(stmtsp, assignVscp, holdVscp, targets, temps, firstAsspr)
                && !targets.consts.empty();
     }
 
@@ -1353,7 +1429,7 @@ class FsmDetectVisitor final : public VNVisitor {
         targets = FsmItemTargets{};
         targets.holds = false;
         return collectTargetLeaves(branch.targetp, nullptr, assignVscp, holdVscp,
-                                   FsmItemTargets{}, targets)
+                                   FsmItemTargets{}, FsmTempTargets{}, targets)
                && !targets.consts.empty();
     }
 
@@ -1928,9 +2004,10 @@ class FsmDetectVisitor final : public VNVisitor {
 
     // The direct, ternary and if/else forms of a case item, which look only at
     // its first statement. False if the item has none of these forms.
-    static bool emitSimpleCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
-                                       const FsmStateSpace& stateSpace,
-                                       const std::vector<std::pair<string, FsmStateValue>>& froms) {
+    static bool emitSimpleCaseItemArcs(
+        FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
+        const FsmStateSpace& stateSpace,
+        const std::vector<std::pair<string, FsmStateValue>>& froms) {
         if (AstNodeAssign* const assp = directStateAssign(itemp->stmtsp(), stateVscp)) {
             FsmStateValue toValue;
             const ConstValueStatus status = constValueStatus(assp->rhsp(), toValue);
