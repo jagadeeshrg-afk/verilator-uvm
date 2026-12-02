@@ -1206,6 +1206,25 @@ class FsmDetectVisitor final : public VNVisitor {
         return true;
     }
 
+    // Every constant leaf of a target value, in source order, if each other
+    // leaf keeps the state: the state register, or the next-state variable
+    // itself. Unlike collectTargetLeaves, equal constants are all kept, so the
+    // labels of a non-enum state space can be checked.
+    static bool constOrHoldLeaves(AstNodeExpr* exprp, AstVarScope* assignVscp,
+                                  AstVarScope* holdVscp, std::vector<AstConst*>& constps) {
+        if (AstCond* const condp = VN_CAST(exprp, Cond)) {
+            return constOrHoldLeaves(condp->thenp(), assignVscp, holdVscp, constps)
+                   && constOrHoldLeaves(condp->elsep(), assignVscp, holdVscp, constps);
+        }
+        if (AstVarRef* const vrefp = VN_CAST(exprp, VarRef)) {
+            return vrefp->varScopep() == holdVscp || vrefp->varScopep() == assignVscp;
+        }
+        FsmStateValue value;
+        if (constValueStatus(exprp, value) != ConstValueStatus::OK) return false;
+        constps.push_back(VN_AS(exprp, Const));
+        return true;
+    }
+
     // Whether a statement that is not an assignment, if or case may change
     // 'vscp': it writes it, or it calls a task, which is not inlined yet and
     // may write it from the task body.
@@ -1335,16 +1354,23 @@ class FsmDetectVisitor final : public VNVisitor {
         return true;
     }
 
-    // Constant targets of a case item or if-chain branch whose transitions are
-    // written under if/else, nested case statements or ternaries, or among
-    // other statements. False if some target is unknown, or there is no
-    // constant target.
-    static bool bodyTargets(AstNode* stmtsp, AstVarScope* assignVscp, AstVarScope* holdVscp,
-                            FsmItemTargets& targets, AstNodeAssign*& firstAsspr) {
+    // Every value a case item or if-chain branch may leave in the next-state
+    // variable, with its transitions written under if/else, nested case
+    // statements or ternaries, or among other statements: the constant
+    // targets, and holds, which add none. False if some value is unknown.
+    static bool knownBodyTargets(AstNode* stmtsp, AstVarScope* assignVscp,
+                                 AstVarScope* holdVscp, FsmItemTargets& targets,
+                                 AstNodeAssign*& firstAsspr) {
         targets = FsmItemTargets{};
         firstAsspr = nullptr;
         FsmTempTargets temps;
-        return collectItemTargets(stmtsp, assignVscp, holdVscp, targets, temps, firstAsspr)
+        return collectItemTargets(stmtsp, assignVscp, holdVscp, targets, temps, firstAsspr);
+    }
+
+    // As knownBodyTargets, and false also when there is no constant target
+    static bool bodyTargets(AstNode* stmtsp, AstVarScope* assignVscp, AstVarScope* holdVscp,
+                            FsmItemTargets& targets, AstNodeAssign*& firstAsspr) {
+        return knownBodyTargets(stmtsp, assignVscp, holdVscp, targets, firstAsspr)
                && !targets.consts.empty();
     }
 
@@ -1928,28 +1954,30 @@ class FsmDetectVisitor final : public VNVisitor {
                             if (!visitValuep(condp)) return false;
                         }
                     }
-                    // The same targets emitCaseItemArcs uses: the direct forms
-                    // for a single statement, otherwise every assigned constant
+                    // The same targets emitCaseItemArcs uses. A single
+                    // assignment gives each constant of its value, every other
+                    // leaf keeping the state; other items give every constant
+                    // they may assign. Holds add none. If some value is
+                    // unknown, the first assignment's value must be constant.
                     AstNodeAssign* const assp = directStateAssign(itemp->stmtsp(), assignVscp);
+                    const bool single = assp && singleMeaningfulStmt(itemp->stmtsp());
+                    std::vector<AstConst*> constps;
                     FsmItemTargets targets;
                     AstNodeAssign* firstAssp = nullptr;
-                    if (!(assp && singleMeaningfulStmt(itemp->stmtsp()))
-                        && caseItemTargets(itemp, assignVscp, stateVscp, targets, firstAssp)) {
+                    if (single
+                        && constOrHoldLeaves(assp->rhsp(), assignVscp, stateVscp, constps)) {
+                        for (AstConst* const constp : constps) {
+                            if (!visitValuep(constp)) return false;
+                        }
+                    } else if (!single
+                               && knownBodyTargets(itemp->stmtsp(), assignVscp, stateVscp,
+                                                   targets, firstAssp)) {
                         for (const FsmItemTarget& target : targets.consts) {
                             if (!visitValuep(target.constp)) return false;
                         }
-                    } else if (assp) {
-                        FsmStateValue thenValue;
-                        FsmStateValue elseValue;
-                        AstCond* const condp = VN_CAST(assp->rhsp(), Cond);
-                        if (condp
-                            && directStateCondConstAssign(itemp->stmtsp(), assignVscp, thenValue,
-                                                          elseValue)) {
-                            if (!visitValuep(condp->thenp())) return false;
-                            if (!visitValuep(condp->elsep())) return false;
-                        } else if (!addOptionalTargetExprToStateSpace(assp->rhsp(), stateSpace)) {
-                            return false;
-                        }
+                    } else if (assp
+                               && !addOptionalTargetExprToStateSpace(assp->rhsp(), stateSpace)) {
+                        return false;
                     }
                 }
                 return true;

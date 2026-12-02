@@ -1,0 +1,165 @@
+//      // verilator_coverage annotation
+        // DESCRIPTION: Verilator: FSM coverage of non-enum FSMs with transitions that keep the state
+        //
+        // This file ONLY is placed under the Creative Commons Public Domain.
+        // SPDX-FileCopyrightText: 2026 Wilson Snyder
+        // SPDX-License-Identifier: CC0-1.0
+        
+        // In an FSM without an enum, a case item that keeps the state
+        // ('state_d = state_q'), a ternary with the state register in one arm, and a
+        // nested ternary are all part of the FSM, not non-constant targets: a hold
+        // adds no arc and no state.
+        
+        module fsm_localparam (
+ 000019     input logic clk,
+%000001     input logic rst,
+%000005     input logic start,
+%000005     input logic done,
+%000002     input logic stall
+        );
+          localparam logic [1:0] IDLE = 2'd0;
+          localparam logic [1:0] RUN = 2'd1;
+          localparam logic [1:0] WAIT = 2'd2;
+          localparam logic [1:0] DONE = 2'd3;
+        
+%000004   logic [1:0] state_q, state_d;
+        
+ 000020   always_comb begin
+ 000020     state_d = state_q;
+~000020     case (state_q)
+        // [FSM coverage]
+%000002        // [fsm_arc t.localparam_u.state_q::DONE->IDLE]
+%000001        // [fsm_arc t.localparam_u.state_q::DONE->RUN]
+%000002        // [fsm_arc t.localparam_u.state_q::DONE->WAIT]
+%000002        // [fsm_arc t.localparam_u.state_q::IDLE->RUN]
+%000004        // [fsm_arc t.localparam_u.state_q::RUN->DONE]
+%000000        // [fsm_arc t.localparam_u.state_q::RUN->IDLE]
+%000001        // [fsm_arc t.localparam_u.state_q::WAIT->DONE]
+%000000        // [fsm_arc t.localparam_u.state_q::WAIT->IDLE]
+%000001        // [fsm_arc t.localparam_u.state_q::WAIT->RUN]
+%000005        // [fsm_state t.localparam_u.state_q::DONE]
+%000003        // [fsm_state t.localparam_u.state_q::IDLE]
+%000004        // [fsm_state t.localparam_u.state_q::RUN]
+%000002        // [fsm_state t.localparam_u.state_q::WAIT]
+%000006       IDLE: if (start) state_d = RUN;
+              // A ternary with a hold in one arm
+~000015       RUN: state_d = done ? DONE : state_q;
+              // The hold first, then a nested ternary
+~000017       WAIT: state_d = stall ? state_q : (done ? DONE : RUN);
+              // A ternary of constants nested in a ternary
+~000015       DONE: state_d = start ? (stall ? WAIT : RUN) : IDLE;
+              // An explicit hold
+%000000       default: state_d = state_q;
+            endcase
+          end
+        
+ 000019   always_ff @(posedge clk) begin
+~000018     if (rst) state_q <= IDLE;
+ 000018     else state_q <= state_d;
+          end
+        endmodule
+        
+        module fsm_parameter #(
+            parameter logic [1:0] A = 2'd0,
+            parameter logic [1:0] B = 2'd1,
+            parameter logic [1:0] C = 2'd2
+        ) (
+ 000019     input logic clk,
+%000001     input logic rst,
+%000003     input logic go
+        );
+%000002   logic [1:0] state;
+        
+          // One block, with nonblocking holds
+ 000019   always_ff @(posedge clk) begin
+~000018     if (rst) state <= A;
+ 000018     else begin
+~000018       case (state)
+        // [FSM coverage]
+%000002        // [fsm_arc t.parameter_u.state::A->B]
+%000000        // [fsm_arc t.parameter_u.state::B->A]
+%000002        // [fsm_arc t.parameter_u.state::B->C]
+%000001        // [fsm_arc t.parameter_u.state::C->A]
+%000002        // [fsm_state t.parameter_u.state::A]
+%000002        // [fsm_state t.parameter_u.state::B]
+%000002        // [fsm_state t.parameter_u.state::C]
+~000015         A: state <= go ? B : state;
+%000002         B: state <= C;
+~000015         C: state <= go ? A : state;
+%000000         default: state <= state;
+              endcase
+            end
+          end
+        endmodule
+        
+        module fsm_forced (
+ 000019     input logic clk,
+%000001     input logic rst,
+%000003     input logic go
+        );
+%000002   logic [1:0] state  /*verilator fsm_state*/;
+        
+ 000019   always_ff @(posedge clk) begin
+~000018     if (rst) state <= 2'd0;
+ 000018     else begin
+~000018       case (state)
+        // [FSM coverage]
+%000002        // [fsm_arc t.forced_u.state::2'h0->2'h1]
+%000000        // [fsm_arc t.forced_u.state::2'h1->2'h0]
+%000002        // [fsm_arc t.forced_u.state::2'h1->2'h2]
+%000001        // [fsm_arc t.forced_u.state::2'h2->2'h0]
+%000000        // [fsm_arc t.forced_u.state::2'h3->2'h0]
+%000002        // [fsm_state t.forced_u.state::2'h0]
+%000002        // [fsm_state t.forced_u.state::2'h1]
+%000002        // [fsm_state t.forced_u.state::2'h2]
+%000000        // [fsm_state t.forced_u.state::2'h3] *** UNCOVERED ***
+~000015         2'd0: state <= go ? 2'd1 : state;
+%000002         2'd1: state <= 2'd2;
+~000015         2'd2: state <= go ? 2'd0 : state;
+                // Never reached; it only keeps the state
+%000000         2'd3: state <= state;
+%000000         default: state <= 2'd0;
+              endcase
+            end
+          end
+        endmodule
+        
+        module t (
+ 000019     input logic clk
+        );
+%000001   int cyc = 0;
+        
+          // Inputs as functions of the cycle, sampled at the next clock edge
+%000001   wire rst = cyc == 0;
+~000015   wire start = cyc == 1 || cyc == 4 || cyc == 8 || cyc == 12 || cyc == 14;
+~000015   wire done = cyc == 3 || cyc == 7 || cyc == 10 || cyc == 13 || cyc == 15;
+~000017   wire stall = cyc == 4 || cyc == 5 || cyc == 14;
+~000017   wire go = cyc == 2 || cyc == 5 || cyc == 9;
+        
+          fsm_localparam localparam_u (
+              .clk(clk),
+              .rst(rst),
+              .start(start),
+              .done(done),
+              .stall(stall)
+          );
+          fsm_parameter parameter_u (
+              .clk(clk),
+              .rst(rst),
+              .go(go)
+          );
+          fsm_forced forced_u (
+              .clk(clk),
+              .rst(rst),
+              .go(go)
+          );
+        
+ 000019   always @(posedge clk) begin
+ 000019     cyc <= cyc + 1;
+~000018     if (cyc == 18) begin
+%000001       $write("*-* All Finished *-*\n");
+%000001       $finish;
+            end
+          end
+        endmodule
+        
