@@ -51,6 +51,7 @@ There is no database. The work is a git branch plus files in these places:
 | Accellera UVM 2020.3.2 kit | `/home/jagadeesh/uvm` (not `/root/uvm`) |
 | Work area (WSL) | `/home/jagadeesh/vl-work` (probes, UVM bus testbench, test logs) |
 | This folder (durable copy) | `C:\Users\Jagadeesh\Documents\Default Project\verilator-uvm` |
+| This folder in git (pushed 2026-12-03) | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/tools: branch `tools`, its own history apart from Verilator's. The folder is the working copy: commit here and push with Windows git (Python caches and editor swap files are ignored). The two unpushed assertion fixes are in it only as `patches/0008` and `0009` |
 | Traffic controller project | `C:\Users\Jagadeesh\Documents\Default Project\nemotron\projects\traffic_controller` (moved here on 17 Nov) |
 | Traffic controller Verilator flow | `...\nemotron\projects\traffic_controller\sim\verilator` |
 | ODS debugger toolkit | `C:\Users\Jagadeesh\Documents\Default Project\verilator-uvm\ods` (`ods.py`, `README.md`) |
