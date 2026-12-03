@@ -25,7 +25,7 @@ built here:
 | UVM (IEEE 1800.2) | Unmodified Accellera UVM 2020.3.2 runs, with or without DPI | Traffic UVM testbench and UVM bus testbench run; bus tests pass. With DPI (2026-12-02): traffic UVM testbench, 0 UVM warnings |
 | VCD waveforms + GTKWave | Works | Traffic flow writes `wave.vcd`; GTKWave 3.3.126 loads it (164 signals, checked 2026-12-01). Source navigation works through `make browse`, on an FST copy made only for browsing (done item 16). Debugger features (driver tracing, cause chains, source to wave, assertion, coverage, UVM and transaction views, schematics, time travel) through ODS: `make ods`, `ods-gtkwave`, `ods-replay` (done item 23). Inside GTKWave since 2026-12-03, with a patched build: `t` traces the selected signal's driver at the marker to its source line, Driver and Load on the signal menu, a source window with the values at the marker that follows it, `z`/`Shift+Z`/`f` zoom (done item 26) |
 | DPI-C | Works | `c_add(40, 2)` from SystemVerilog returned 42 |
-| Assertions and coverage | Partly | Two goto repetition bugs fixed; every attempt's pass action now runs on an edge where another attempt fails (`6f35f78`, local); an `or` of fixed-length sequences now fails when every operand fails, and a negated property runs one action per attempt (`778ead6`, local); remaining assertion gaps below. Coverage is wired into the traffic flow (`make coverage`): line, branch, toggle, expression, covergroups, merge and reports work. FSM coverage: our fixes make Verilator detect FSMs with an active-low reset (`de70449`, pushed) and record transitions written inside `if`/`else` (`3fae042`, pushed), also in the branches of FSMs written as an if/else-if chain (`c39fcb1`, pushed), including ternaries that branch coverage rewrites (`dca13ad`, pushed); FSMs without an enum may keep the state in a case item (`64573dd`, pushed). |
+| Assertions and coverage | Partly | Two goto repetition bugs fixed; every attempt's pass action now runs on an edge where another attempt fails (`6f35f78`, pushed); an `or` of fixed-length sequences now fails when every operand fails, and a negated property runs one action per attempt (`778ead6`, pushed); remaining assertion gaps below. Coverage is wired into the traffic flow (`make coverage`): line, branch, toggle, expression, covergroups, merge and reports work. FSM coverage: our fixes make Verilator detect FSMs with an active-low reset (`de70449`, pushed) and record transitions written inside `if`/`else` (`3fae042`, pushed), also in the branches of FSMs written as an if/else-if chain (`c39fcb1`, pushed), including ternaries that branch coverage rewrites (`dca13ad`, pushed); FSMs without an enum may keep the state in a case item (`64573dd`, pushed). |
 
 The wider wish list (four-state, SDF, UPF, VHDL, AMS, debug database) is not
 started; see "Roadmap". The debugger features of the wish list exist since
@@ -42,8 +42,8 @@ There is no database. The work is a git branch plus files in these places:
 | Pushed branch: FSM coverage fix | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-active-low-reset (head `de70449`, one commit on top of `08d3db8`; pushed 2026-12-02) |
 | Pushed branch: FSM arcs inside `if`/`else` | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-ifelse-arcs (head `3fae042`, one commit on top of `de70449`; pushed 2026-12-02; has all four fixes) |
 | Pushed branches: FSM fixes 5 to 7 | Each on top of the one before, pushed 2026-12-02: https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-ifchain-arcs (head `c39fcb1`, FSM arcs inside if-chain branches, on top of `3fae042`), https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-branch-ternary (head `dca13ad`, ternaries under branch coverage) and https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-nonenum-hold (head `64573dd`, holds in FSMs without an enum; has all seven fixes) |
-| Local branch, not pushed | `sva-same-edge-pass` in the clone (head `6f35f78`, pass actions on a failing edge, on top of `64573dd`; has the first eight fixes) |
-| Local branch, not pushed | `sva-or-reject` in the clone (head `778ead6`, an `or` that fails, on top of `6f35f78`; has all nine fixes) |
+| Pushed branch: assertion fix 8 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-same-edge-pass (head `6f35f78`, pass actions on a failing edge, on top of `64573dd`; pushed 2026-12-03; has the first eight fixes) |
+| Pushed branch: assertion fix 9 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-or-reject (head `778ead6`, an `or` that fails, on top of `6f35f78`; pushed 2026-12-03; has all nine fixes) |
 | Verilator source clone (WSL) | `/home/jagadeesh/verilator`, from Windows `\\wsl.localhost\Ubuntu\home\jagadeesh\verilator` |
 | Remotes in the clone | `origin` = the fork, `upstream` = verilator/verilator |
 | Built Verilator (with all nine fixes) | `/home/jagadeesh/verilator/bin/verilator` (5.055 devel) |
@@ -51,7 +51,7 @@ There is no database. The work is a git branch plus files in these places:
 | Accellera UVM 2020.3.2 kit | `/home/jagadeesh/uvm` (not `/root/uvm`) |
 | Work area (WSL) | `/home/jagadeesh/vl-work` (probes, UVM bus testbench, test logs) |
 | This folder (durable copy) | `C:\Users\Jagadeesh\Documents\Default Project\verilator-uvm` |
-| This folder in git (pushed 2026-12-03) | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/tools: branch `tools`, its own history apart from Verilator's. The folder is the working copy: commit here and push with Windows git (Python caches and editor swap files are ignored). The two unpushed assertion fixes are in it only as `patches/0008` and `0009` |
+| This folder in git (pushed 2026-12-03) | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/tools: branch `tools`, its own history apart from Verilator's. The folder is the working copy: commit here and push with Windows git (Python caches and editor swap files are ignored). |
 | Traffic controller project | `C:\Users\Jagadeesh\Documents\Default Project\nemotron\projects\traffic_controller` (moved here on 17 Nov) |
 | Traffic controller Verilator flow | `...\nemotron\projects\traffic_controller\sim\verilator` |
 | ODS debugger toolkit | `C:\Users\Jagadeesh\Documents\Default Project\verilator-uvm\ods` (`ods.py`, `README.md`) |
@@ -242,8 +242,8 @@ There is no database. The work is a git branch plus files in these places:
     the same arcs; `t_cover_fsm_nonenum_unsupported_bad` keeps its two
     warnings. All 236 `t_cover*` tests and the style checks pass, with no
     existing expected output changed. Saved as `patches/0007-...`.
-21. **Fix 8 (commit `6f35f78`, branch `sva-same-edge-pass`, local, not
-    pushed): the pass action of an attempt that passes on a failing edge**
+21. **Fix 8 (commit `6f35f78`, branch `sva-same-edge-pass`, pushed
+    2026-12-03): the pass action of an attempt that passes on a failing edge**
     (`src/V3AssertNfa.cpp`, 2026-12-02). When one attempt failed on a clock
     edge, another attempt passing on that edge skipped its pass action
     (implications with a plain antecedent): 19 attempts gave 17 passes and 1
@@ -253,7 +253,7 @@ There is no database. The work is a git branch plus files in these places:
     without the fix; `t_property_nfa_counts` had encoded the skipped pass and
     now expects 11 passes. 196 of 197 assertion tests pass, the failure being
     issue 1. Saved as `patches/0008-...`.
-22. **Fix 9 (commit `778ead6`, branch `sva-or-reject`, local, not pushed): an
+22. **Fix 9 (commit `778ead6`, branch `sva-or-reject`, pushed 2026-12-03): an
     `or` that fails** (`src/V3AssertNfa.cpp`, 2026-12-02). An `or` of
     multi-cycle sequences was built as a merge that could match but never
     fail, so `a |-> (##1 x) or (##2 y)` with x and y false passed. When the
@@ -398,10 +398,9 @@ There is no database. The work is a git branch plus files in these places:
 ## Open issues (next work)
 
 **In progress (2026-12-02, assertion gaps).** Fixes 8 and 9 (done items 21
-and 22) are committed locally and not pushed: `6f35f78` on branch
+and 22) are pushed (2026-12-03, on your OK): `6f35f78` on branch
 `sva-same-edge-pass`, and `778ead6` on `sva-or-reject` on top of it
-(patches 0008 and 0009). Pushing them needs your OK. The clone's source and
-binary are at `778ead6`. Still open: abort counts (issue 1), an `or` with an
+(patches 0008 and 0009). The clone's source and binary are at `778ead6`. Still open: abort counts (issue 1), an `or` with an
 unbounded operand (issue 2), ranged goto (issue 3), and whether a pass
 action without `else` should get the default `$error` (your decision;
 `tests/or_scope.sv`, case P1). Also seen, not changed: without an
@@ -418,7 +417,7 @@ and under `not` several matching attempts give one failure. Experiments:
    `t_property_abort_implication` fails on the pushed branch (8 where 9 is
    expected); the first commit's message says so.
 2. **An `or` with an operand that waits without bound never fails.** Fix 9
-   (`778ead6`, local) makes an `or` of fixed-length or bounded operands fail
+   (`778ead6`, pushed) makes an `or` of fixed-length or bounded operands fail
    when every operand fails (`tests/or_scope.sv`, O1 to O6), if the `or` is
    the whole consequent of an implication or the whole property. An operand
    that waits without bound, such as a goto, still never fails
@@ -429,7 +428,7 @@ and under `not` several matching attempts give one failure. Experiments:
 3. **Ranged goto `b[->M:N]` followed by a check never fails** (still weak
    everywhere), because a later occurrence could still match; needs proper
    per-thread rejection for ranges.
-4. **One outcome per clock edge**: fixed by fix 8 (`6f35f78`, local): 19
+4. **One outcome per clock edge**: fixed by fix 8 (`6f35f78`, pushed): 19
    attempts now give 18 passes and 1 failure, as the standard says
    (`tests/sametick.sv`).
 5. **An FSM whose register block has an empty reset branch**
@@ -552,7 +551,7 @@ In a WSL Ubuntu shell:
 . ~/vl-deps/env.sh
 cd ~/verilator
 export VERILATOR_ROOT=$PWD
-git status                              # on sva-or-reject (778ead6, not pushed)
+git status                              # on sva-or-reject (778ead6, pushed)
 make -C src opt                         # rebuild after a source change (about 20-35 s incremental)
 test_regress/t/t_assert_goto_rep.py     # run one regression test
 ```

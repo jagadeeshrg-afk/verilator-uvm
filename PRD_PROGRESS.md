@@ -27,12 +27,12 @@ date above.
 | **Total** | **41** | **14** | **14** | **13** |
 
 What exists comes from upstream Verilator and GTKWave, plus our own work:
-- **Assertion fixes:** four in Verilator's assertion engine: two goto
-  fixes (`ef1f00b`, `08d3db8`, pushed to the fork
-  `jagadeeshrg-afk/verilator-uvm`), pass actions on a failing edge
-  (`6f35f78`, local branch `sva-same-edge-pass`), and an `or` that fails
-  when every operand fails, with one action per attempt under `not`
-  (`778ead6`, local branch `sva-or-reject`); the last two are not pushed.
+- **Assertion fixes:** four in Verilator's assertion engine, all pushed to
+  the fork `jagadeeshrg-afk/verilator-uvm`: two goto fixes (`ef1f00b`,
+  `08d3db8`), pass actions on a failing edge (`6f35f78`, branch
+  `sva-same-edge-pass`), and an `or` that fails when every operand fails,
+  with one action per attempt under `not` (`778ead6`, branch
+  `sva-or-reject`); the last two were pushed on 2026-12-03.
 - **FSM coverage fixes:** five, all pushed to the same fork on 2026-12-02:
   active-low resets (`de70449`), arcs from transitions inside `if`/`else` of
   case items (`3fae042`), the same inside the branches of if/else-if chain
@@ -77,7 +77,7 @@ build, through their Tcl interface.
 | OVS-UVM-002 | Factory debug | Not started | Only UVM's own text printouts |
 | OVS-UVM-003 | Topology database | Not started | Only UVM's own text printouts |
 | OVS-UVM-004 | Sequence tracking | Not started | |
-| OVS-SVA-001 | SystemVerilog assertions | Partial (in progress) | Immediate and concurrent assertions work, including our 2 goto fixes, every attempt's own pass action on a failing edge (`6f35f78`, local), and an `or` of fixed-length or bounded sequences that fails when every operand fails, with one action per attempt under `not` (`778ead6`, local). Open: an `or` with an unbounded operand (such as a goto) or inside a longer sequence never fails; ranged goto `b[->m:n]` never fails; abort counts approximate; a pass action without `else` reports no failure (decision pending). Unsupported: `nexttime`, `eventually [m:n]`, `strong`, multiclock properties, `expect` |
+| OVS-SVA-001 | SystemVerilog assertions | Partial (in progress) | Immediate and concurrent assertions work, including our 2 goto fixes, every attempt's own pass action on a failing edge (`6f35f78`), and an `or` of fixed-length or bounded sequences that fails when every operand fails, with one action per attempt under `not` (`778ead6`). Open: an `or` with an unbounded operand (such as a goto) or inside a longer sequence never fails; ranged goto `b[->m:n]` never fails; abort counts approximate; a pass action without `else` reports no failure (decision pending). Unsupported: `nexttime`, `eventually [m:n]`, `strong`, multiclock properties, `expect` |
 | OVS-SVA-002 | Assertion database | Not started | Failures are only in the simulation log |
 | OVS-COV-001 | Code coverage: statement, branch, toggle, FSM | Met | Line, branch, toggle and expression coverage work and are wired into the traffic controller flow (`make coverage`; UVM library excluded via `coverage.vlt`). FSM state and arc coverage work with our five FsmDetect fixes, all pushed: active-low reset (`de70449`), transitions inside `if`/`else` (`3fae042`), the same in if/else-if chain FSMs (`c39fcb1`), through the ternaries that branch coverage (part of `--coverage`) rewrites (`dca13ad`), and with holds in FSMs without an enum (`64573dd`). On the fixed traffic controller (2026-12-02): states 9 of 9, arcs 11 of 32, and every uncovered arc is a real untested transition (emergency choices, reset during operation). Limit found while testing, not investigated: an FSM whose register has an empty reset branch is detected only with branch coverage on. |
 | OVS-COV-002 | Functional coverage | Met | Covergroup report produced: `traffic_scoreboard::item_cov` 74.3% (47/331 bins) after the RTL fix (was 64.6%), with coverpoints and crosses; report in `coverage/report.txt`. |
