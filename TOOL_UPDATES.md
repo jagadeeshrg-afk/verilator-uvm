@@ -1,6 +1,6 @@
 # Tool updates
 
-Last updated: 2026-12-03. Companion to `PROGRESS.md` in this folder, which has
+Last updated: 2026-12-04. Companion to `PROGRESS.md` in this folder, which has
 the full status, open issues and roadmap. How to use the tools is in
 `README_TOOL_USAGE.md`.
 
@@ -14,14 +14,20 @@ code, in a separate build next to the system's (`gtkwave/`): `t` traces the
 selected signal's driver at the marker to its source line, the signal menu
 has Driver and Load, a source window shows the values at the marker and
 follows it, and `z`/`Shift+Z`/`f` zoom around the marker or to the whole run.
+Also since 2026-12-03, `verilator --uvm-debug` records UVM debug data in the
+simulator itself (factory overrides, conflicts and replacement chains, the
+component tree, sequences with items, arbitration and locks, the config and
+resource databases), ODS shows it with a Resources tab and transactions linked
+to waveform and source, and `ods.py db` keeps a whole run in one indexed SQLite
+database.
 
 ## Summary
 
 | Tool | Before | Now | What was done |
 |---|---|---|---|
-| **Verilator** | 5.032 Ubuntu package; could not compile UVM | **5.055 devel**, built from source in `~/verilator` (WSL Ubuntu) without root | Built from source; four assertion-engine fixes and five FSM coverage fixes. All nine commits are pushed to the public fork: seven by 2026-12-02 (the three newest that day: `c39fcb1`, FSM arcs inside if-chain branches; `dca13ad`, ternaries under branch coverage; `64573dd`, holds in FSMs without an enum), then on 2026-12-03 the eighth, `6f35f78` (pass actions on a failing edge), and the ninth, `778ead6` (an `or` that fails, and one action per attempt under `not`) |
+| **Verilator** | 5.032 Ubuntu package; could not compile UVM | **5.055 devel**, built from source in `~/verilator` (WSL Ubuntu) without root | Built from source; four assertion-engine fixes and five FSM coverage fixes. All nine commits are pushed to the public fork: seven by 2026-12-02 (the three newest that day: `c39fcb1`, FSM arcs inside if-chain branches; `dca13ad`, ternaries under branch coverage; `64573dd`, holds in FSMs without an enum), then on 2026-12-03 the eighth, `6f35f78` (pass actions on a failing edge), and the ninth, `778ead6` (an `or` that fails, and one action per attempt under `not`). Also on 2026-12-03, a new option `--uvm-debug` (UVM debug capture in the simulator, `7661c4e`) on branch `ovs-uvm-debug` in the worktree `~/vl-ovs`, committed locally, not pushed |
 | **GTKWave** | 3.3.126 | 3.3.126: the system's unchanged in `/usr/bin`, and a **patched build** in `~/vl-deps/gtkwave` (2026-12-03) | The system's opens the traffic controller's `wave.vcd`. Its source browser (wave to source) works with Verilator 5.055 through `json2stems.py`, and since 2026-12-02 it is part of the traffic flow: `make browse` builds the stems file and an FST copy of `wave.vcd` for browsing only (approved by you; simulations still write VCD). The patched build (section "GTKWave code changes") adds driver tracing in GTKWave itself and fixes three GTKWave bugs; `make ods-gtkwave` and `make browse` use it when it is installed. Checked on a virtual display: 23 of 23 GUI checks |
-| **ODS (new)** | No driver tracing, source-to-wave, assertion, coverage, UVM, transaction or schematic views; no time travel | `verilator-uvm/ods`: `ods.py` (Python standard library only), an HTML debugger page, GTKWave session scripts | Reads the `--json-only` netlist, the VCD, coverage `.dat` files and logs. Checked on the traffic controller: 18,586 value changes explained (cause chains) in 1.4 s; found a clock race in `tb_simple`, fixed with your OK; the assertion evaluator finds all 17 self-test failures at Verilator's times; the DUT replay matches the recorded outputs and restores any of 15 checkpoints; GTKWave scripts checked in GTKWave (signals, marker, enum names, double-click tracing, `ods::why`). Since 2026-12-03: `ods.py driver` (the one assignment behind a value, with its decisions and inputs), `ods.py serve` (a helper that answers the GTKWave session in about 1 ms after loading once) and the session's answers to the patched GTKWave. 15 tests (`ods/tests`). Wired into the flow as `make ods`, `ods-gtkwave`, `ods-replay` |
+| **ODS (new)** | No driver tracing, source-to-wave, assertion, coverage, UVM, transaction or schematic views; no time travel | `verilator-uvm/ods`: `ods.py` (Python standard library only), an HTML debugger page, GTKWave session scripts | Reads the `--json-only` netlist, the VCD, coverage `.dat` files and logs. Checked on the traffic controller: 18,586 value changes explained (cause chains) in 1.4 s; found a clock race in `tb_simple`, fixed with your OK; the assertion evaluator finds all 17 self-test failures at Verilator's times; the DUT replay matches the recorded outputs and restores any of 15 checkpoints; GTKWave scripts checked in GTKWave (signals, marker, enum names, double-click tracing, `ods::why`). Since 2026-12-03: `ods.py driver` (the one assignment behind a value, with its decisions and inputs), `ods.py serve` (a helper that answers the GTKWave session in about 1 ms after loading once) and the session's answers to the patched GTKWave. Later that day: `ods.py uvm-debug` (13 text views of a `--uvm-debug` capture), the page's run-time UVM views (factory findings and chains, topology, sequence tree, arbitration, locks), a Resources tab (config DB, resource DB, lookup tracing), transaction correlation (click a transaction: cursor, zoom, its signals, its class and sequence source lines and the driver messages it caused), and `ods.py db` (the unified verification database: one SQLite file with full-text search; a 162 MB database of 2 million value changes and 250,403 UVM records opens in 73 ms and searches in under 8 ms). 39 tests (`ods/tests`). Wired into the flow as `make ods`, `ods-gtkwave`, `ods-replay` |
 | **wavetools** | Not installed, so waveform-compare tests reported false "VCD miscompares" | `wavediff` and `wavecat` v0.1.3 in `~/vl-deps/root/usr/bin` (no root) | Downloaded 2026-12-02 from the hudson-trading/wavetools GitHub release that Verilator's CI pins (`wavetools-v0.1.3-linux-x86_64.tar.gz`, 1.4 MB, SHA-256 `f2766462…5660`). The three coverage trace tests now pass with a real compare |
 | **UVM library** | Not usable with Verilator 5.032 | Accellera UVM 2020.3.2 in `/home/jagadeesh/uvm`; the flows compile Verilator's bundled copy of the same version | Compiles and runs under Verilator 5.055, without DPI (the flows) and with DPI (checked 2026-12-02) |
 | **Helper tools** | autoconf, help2man, z3 and LZ4 missing | Unpacked into `~/vl-deps` without root; load with `. ~/vl-deps/env.sh` | autoconf and help2man build Verilator; z3 is needed for constrained `randomize()`; LZ4 enables FST, which is not used |
@@ -93,6 +99,32 @@ https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-or-reject.
   copyright checks.
 - All nine commits are saved as patches in `patches\` (apply with `git am`, in order, onto a fresh clone).
 - Built binary: `/home/jagadeesh/verilator/bin/verilator`.
+
+### `--uvm-debug`: UVM debug data from the simulator (commit `7661c4e`, not pushed)
+
+Branch `ovs-uvm-debug`, on top of `778ead6`, in a second worktree of the
+clone, `~/vl-ovs` (its own build; `~/verilator` is unchanged). Committed
+2026-12-03 and saved as
+`patches/0010-Add-uvm-debug-record-UVM-factory-topology-sequence-a.patch`;
+11 files, +1601 and -72 lines. Pushing needs your OK.
+
+| File | Change |
+|---|---|
+| `src/V3Options.cpp` | `--uvm-debug` defines `OVS_UVM_DEBUG` and adds `$VERILATOR_ROOT/include` to the include path |
+| `include/ovs_uvm_debug.svh` (new) | The recorder. It writes `ovs_uvm_debug.jsonl` (`+OVS_UVM_DEBUG_FILE=PATH`, `+OVS_UVM_DEBUG=0` turns it off) with 20 record kinds: factory creations with their override chains, overrides with their outcome, conflicts (kept, replaced, identical, duplicate, late, shadowed, unused, chain, loop), the final override tables and registered types; components with category, type and connections, phases, objections, sequencer counters; sequences with parent, items (request, grant, send, done), arbitration decisions with the waiting requests, locks and grabs; config DB sets and gets, the resource pool and lookups; messages with file and line; analysis writes. Prints the factory conflicts at the end of the run |
+| `include/ovs_uvm_hooks.svh` (new) | The hook macros; empty without `OVS_UVM_DEBUG`, so a normal build is unchanged |
+| `nodist/ovs_uvm_instrument` (new) | Adds the hooks to a single-file UVM package without moving any line |
+| `test_regress/t/uvm/uvm_pkg_all_v2020_3_2_dpi.svh`, `..._nodpi.svh` | 36 lines hooked in each, made with `ovs_uvm_instrument` |
+| `test_regress/t/t_uvm_ovs_debug.py`, `.v` (new) | A two-step override chain, every conflict kind, a late override, instance overrides, the component tree, four child sequences under strict FIFO arbitration, a lock and a grab, config and resource DB sets, gets and a failed get, driver messages and analysis writes, each checked in the capture |
+| `Makefile.in` | `installdata` also installs `include/*.svh` |
+| `bin/verilator`, `docs/guide/exe_verilator.rst` | Option summary line and documentation |
+
+- Checks: `t_uvm_ovs_debug` passes (659 records; 4.5 minutes, mostly
+  compiling UVM). Verilator's copyright, docs-options, whitespace and
+  test-style checks pass, and `installdata` installs both headers.
+  `t_dist_lint_py` cannot run here (mypy, pylint and ruff are not installed);
+  both new Python files compile.
+- The capture of this test is ODS's test fixture (`ods/tests/data`).
 
 ## GTKWave code changes
 
@@ -203,7 +235,7 @@ In `nemotron\projects\traffic_controller\sim\verilator`:
 | `scripts/wsl_probes.sh` | Runs the 54 one-construct feature probes |
 | `scripts/vcd_peek.py` | Prints chosen signals from a VCD file |
 | `scripts/json2stems.py` | Builds GTKWave's "stems" file from Verilator 5.055 `--json-only` output, so GTKWave's source browser (rtlbrowse) can map waveform signals to RTL source. Replaces GTKWave's `xml2stems`, which needs the XML output that Verilator 5.046 removed. A copy runs in the traffic flow (`sim/verilator/json2stems.py`) |
-| `ods/ods.py` | ODS command line: `trace`, `why`, `src2wave`, `wave2src`, `cone`, `driver`, `serve` (the GTKWave session's helper), `assertions`, `coverage`, `uvm`, `gtkwave` (session script), `html` (debugger page), `replay-build` and `replay-run` (checkpoints, what-if). Usage in `ods/README.md` |
+| `ods/ods.py` | ODS command line: `trace`, `why`, `src2wave`, `wave2src`, `cone`, `driver`, `serve` (the GTKWave session's helper), `assertions`, `coverage`, `uvm`, `uvm-debug` (views of a `--uvm-debug` capture), `db` (`build`, `info`, `search`, `value`, `query`: the unified verification database), `gtkwave` (session script), `html` (debugger page), `replay-build` and `replay-run` (checkpoints, what-if). Usage in `ods/README.md` |
 | `gtkwave/build.sh` | Builds the patched GTKWave without root. `fetch` downloads the source and packages and is the only step that downloads; `setup` unpacks them; with no argument it builds and installs into `~/vl-deps/gtkwave`; `patch` writes `gtkwave-3.3.126-ods.patch` and checks that it applies |
 | `gtkwave/test/gui_harness.sh`, `step.sh`, `regression.steps` | The GUI test: GTKWave with the ODS session on Xvfb `:97`, driven with xdotool and Tcl; PASS or FAIL per check |
 
@@ -219,10 +251,14 @@ In `nemotron\projects\traffic_controller\sim\verilator`:
   window works on the VCD. The patched build is checked only on a virtual
   display, not on a real desktop. It is not offered upstream: the patch is
   for 3.3.126 and would need porting.
-- The debugger features come from ODS. Still missing: a UVM resource
-  database view, transaction correlation, UVM transaction recording (needs
-  DPI or a testbench change), gate-level schematics, a waveform view for
-  large data, and drivers written by class code through virtual interfaces.
+- The debugger features come from ODS. Still missing: protocol decoders for
+  transactions (AXI, APB and the rest), live refresh of the UVM views during a
+  run, gate-level schematics, a waveform view for large data, and drivers
+  written by class code through virtual interfaces. UVM's own transaction
+  recorder is still not used; `--uvm-debug` records sequence items instead.
+- `--uvm-debug` instruments only the UVM 2020.3.2 package (both variants in
+  `test_regress/t/uvm`); `nodist/ovs_uvm_instrument` would need patterns for
+  other UVM versions. Not pushed, and not offered upstream.
 - Four-state (X/Z) simulation, SDF timing, UPF power, VHDL, AMS and FSDB.
 - UVM HDL backdoor access (`uvm_hdl_*`): UVM with DPI now runs, but the
   backdoor also needs signals made visible through VPI; not tried.

@@ -1,6 +1,6 @@
 # Tool usage guide
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-04.
 
 How to use the tools set up in this work: Verilator 5.055 devel (built from
 source), GTKWave 3.3.126 (the system's, and a patched build with driver
@@ -28,6 +28,7 @@ Everything runs in WSL Ubuntu, without root.
 | Tool | Version | Location |
 |---|---|---|
 | Verilator | 5.055 devel, with our fixes (branch `sva-or-reject`) | `~/verilator`, run in place: `~/verilator/bin/verilator`, `~/verilator/bin/verilator_coverage` |
+| Verilator with `--uvm-debug` | The same plus `--uvm-debug` (branch `ovs-uvm-debug`, not pushed) | `~/vl-ovs`, a second worktree of the clone with its own build: `~/vl-ovs/bin/verilator` with `VERILATOR_ROOT=~/vl-ovs` (section 7) |
 | Old Verilator (do not use) | 5.032 Ubuntu package | `/usr/bin/verilator`, `/usr/bin/verilator_coverage`: this is what plain `verilator` runs (see section 2) |
 | Build helpers | autoconf, help2man, m4, bison, z3, LZ4 | `~/vl-deps` (load with `. ~/vl-deps/env.sh`); binaries in `~/vl-deps/root/usr/bin` |
 | GTKWave | 3.3.126 Ubuntu package, unchanged | `/usr/bin/gtkwave`, with `rtlbrowse`, `vcd2fst`, `fst2vcd`, `twinwave` |
@@ -149,10 +150,12 @@ is not installed in WSL).
 
 ### Branches, patches, pushing
 
-The clone is on `sva-or-reject` (all nine fixes). `PROGRESS.md` lists every
-branch, which are pushed, and how to restore the fixes on a fresh clone
-(`git am` the files in `patches/` in order). Commit from WSL git; push from
-Windows git, which has the credentials (a push from WSL hangs):
+The clone is on `sva-or-reject` (all nine fixes). The worktree `~/vl-ovs` is
+on `ovs-uvm-debug` (`--uvm-debug`, on top of the nine; not pushed); rebuild it
+with `nice -n 19 ionice -c3 make -C src opt -j2` (WSL has 4 GB). `PROGRESS.md`
+lists every branch, which are pushed, and how to restore the fixes on a fresh
+clone (`git am` the files in `patches/` in order). Commit from WSL git; push
+from Windows git, which has the credentials (a push from WSL hangs):
 
 ```bash
 git -C "//wsl.localhost/Ubuntu/home/jagadeesh/verilator" -c safe.directory='*' push
@@ -340,6 +343,9 @@ cd ".../traffic_controller/sim/verilator"
 | `assertions` | `python3 "$ODS" assertions --tree $J --vcd wave.vcd --log run_simple.log` | Each concurrent assertion with attempts, passes, failures and vacuous successes evaluated from the waveform, and whether that matches the log |
 | `coverage DAT...` | `python3 "$ODS" coverage coverage/merged.dat coverage/simple.dat coverage/uvm.dat --uncovered` | Hit/total per type, per instance and per file; `--uncovered` lists the points not hit |
 | `uvm` | `python3 "$ODS" uvm --log run_uvm.log --uvm-src ../../uvm/*.sv ../../tb/top_tb.sv` | UVM component tree, TLM connections, sequences with start and end times, factory classes |
+| `uvm-debug FILE VIEW` | `python3 "$ODS" uvm-debug ovs_uvm_debug.jsonl factory` | Views of the UVM data a `--uvm-debug` run captured (section 7): `summary`, `factory`, `trace --name TYPE_OR_PATH`, `topology`, `sequences`, `items`, `arbitration`, `locks`, `config`, `resources`, `lookups --name FIELD`, `messages`, `phases`; `--db RUN.vdb` reads it from a database |
+| `db build` | `python3 "$ODS" db build --out run.vdb --tree $J --vcd wave.vcd --log run.log --cov coverage/merged.dat --uvm-debug ovs_uvm_debug.jsonl` | The unified verification database: the whole run in one SQLite file with a full-text index; a missing input is an error |
+| `db info\|search\|value\|query` | `python3 "$ODS" db search run.vdb state_q` / `db value run.vdb dut.state_q 405ns` / `db query run.vdb "select ..."` | Inputs, tables and build timing; substring search over every name (`--kind signal`, `uvm_component`, ...); a signal's value at a time; any SQL |
 | `gtkwave` | `python3 "$ODS" gtkwave --tree $J --vcd wave.vcd --out ods_session.tcl` | The GTKWave session script (section 5) |
 | `html` | `make ods` | The debugger page (below) |
 | `replay-build` | `make ods-replay` | DUT checkpoints (below) |
@@ -356,7 +362,9 @@ access needed) for any browser. Options of `ods.py html` beyond the netlist
 and waveform: `--log` (simulation logs), `--cov` (coverage files: the merged
 one first, then one per test), `--uvm-src` (UVM sources), `--txn
 NAME=SIG,SIG...[:idle=VALUE]` (transaction streams), `--checkpoints DIR`
-(after `make ods-replay`).
+(after `make ods-replay`), `--uvm-debug FILE` (a `--uvm-debug` capture; with
+it, `--tree` and `--vcd` may be left out for a UVM-only page), `--db RUN.vdb`
+(take the inputs recorded in a database).
 
 | Area | Use |
 |---|---|
@@ -364,13 +372,14 @@ NAME=SIG,SIG...[:idle=VALUE]` (transaction streams), `--checkpoints DIR`
 | Design tab | Instance tree; the selected instance's signals (double-click to add); run information |
 | Assertions tab | Each assertion with its counts; click one to add its attempt lane (green pass, red fail, grey pending, red marks at failures) and its signals, and to jump to its first failure |
 | Coverage tab | Per type, per test (points only that test hits), per file, per instance, FSM states and arcs, uncovered points by type; the Source view shows hit counts per line |
-| UVM tab | Report counts, component tree, TLM connections, sequences (click: cursor to its start), factory classes |
-| Transactions tab | Streams (enum state registers automatically, `--txn` streams, UVM sequences); click a stream for its lane and table |
+| UVM tab | Report counts, component tree, TLM connections, sequences (click: cursor to its start), factory classes. With a `--uvm-debug` capture: factory findings, overrides (outcome, use count, source), creations with their override chains, the run-time component tree with ports and counters, the sequence tree (click: zoom to it), arbitration per sequencer, locks, phases and objections |
+| Resources tab | (needs a capture) Config DB sets and gets (failed gets optional), the resource pool with readers and writers, lookups; pick a field or click a row to trace that field in time order |
+| Transactions tab | Streams (enum state registers automatically, `--txn` streams, UVM sequences, and with a capture the item, sequence, lock, write and phase lanes); click a stream for its lane and table; click a transaction, here or on its lane, to select it, move the cursor to its start and zoom to it, with its details (signals, class and sequence source, driver messages as `file:line` links); "In flight at the cursor" follows the cursor |
 | Source | Click a name to add that instance's signal (hover shows its value); assertion lines are marked |
 | Drivers | Drivers grouped by process with input values at the cursor, loads, buttons to add drivers' inputs or loads, fan-in schematic |
 | Why | The assignment that set the selected signal's value at the cursor, the decisions, the sources; "why" on a source steps back to its cause |
 | Schematic | Block diagram of the selected instance, or the fan-in or fan-out of the selected signal; drag to pan, wheel to zoom, click to go to source or select |
-| Log | Simulation and UVM messages; filter by text and severity; click: cursor to that time |
+| Log | Simulation and UVM messages; filter by text and severity; click: cursor to that time; a `file:line` link (shown when that source is in the page) or a double-click opens the source |
 | Time travel | Navigation history, bookmarks, checkpoints with the replay command for the cursor time |
 
 Keys: Left and Right go to the previous and next change of the selected
@@ -410,8 +419,16 @@ Verilator rejects `--savable` together with `--timing`.
 
 ```bash
 cd "/mnt/c/Users/Jagadeesh/Documents/Default Project/verilator-uvm/ods"
-python3 -m unittest discover -s tests          # 15 tests
+python3 -m unittest discover -s tests          # 39 tests
+ODS_BENCH=1 python3 -m unittest tests.test_uvm_debug.VdbScaleTest -v   # large database benchmark
 ```
+
+`tests/test_uvm_debug.py` (24 tests) checks the views of a `--uvm-debug`
+capture (`tests/data`), the database built from it and the page data; its
+scale test builds a synthetic database and checks that it opens in under
+10 s and searches in under 1 s (small by default; `ODS_BENCH=1`: 2 million
+value changes and 250,403 UVM records, 162 MB, built in 14.7 s, opened in
+73 ms, searched in at most 7.3 ms).
 
 Four tests use the traffic flow's `tb_simple` waveform and log (skipped, with
 the reason, when `wave.vcd` is the UVM run's; `ODS_TRAFFIC_DIR` names another
@@ -441,6 +458,27 @@ the PATH. The GUI test of the patched GTKWave is separate:
   Makefile adds `~/vl-deps/root/usr/bin`, where it is, to `PATH`.
 - UVM views without DPI: `ods.py uvm` and the page's UVM tab (section 6),
   from the log and the testbench sources.
+- **UVM debug data from the simulator** (2026-12-03): a Verilator built from
+  branch `ovs-uvm-debug` (worktree `~/vl-ovs`) has `--uvm-debug`. Compile the
+  bundled UVM 2020.3.2 package (with or without DPI) with it, and the run
+  writes `ovs_uvm_debug.jsonl`: factory overrides with their outcome and use
+  counts, conflicts (late, shadowed, unused and the rest, also printed as
+  `[OVS] factory ...` at the end), every creation with its override chain,
+  the component tree with ports and connections, phases and objections,
+  sequences with items, arbitration decisions with the waiting requests,
+  locks and grabs, config/resource database sets, gets and lookups, messages
+  and analysis writes. `+OVS_UVM_DEBUG_FILE=PATH` names the file and
+  `+OVS_UVM_DEBUG=0` turns it off; without the option the hooks are compiled
+  out. View it with `ods.py uvm-debug` or `ods.py html --uvm-debug` (section
+  6). Example:
+
+  ```bash
+  . ~/vl-deps/env.sh && export VERILATOR_ROOT=~/vl-ovs
+  $VERILATOR_ROOT/bin/verilator --binary --uvm-debug -Wno-fatal +incdir+$VERILATOR_ROOT/test_regress/t/uvm \
+      $VERILATOR_ROOT/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh my_tb.sv
+  obj_dir/Vmy_tb +UVM_TESTNAME=my_test
+  python3 "$ODS" uvm-debug ovs_uvm_debug.jsonl summary
+  ```
 
 ## 8. Coverage
 

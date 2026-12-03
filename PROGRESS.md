@@ -1,6 +1,6 @@
 # Verilator UVM fork: progress state
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-04.
 
 ## Goal
 
@@ -27,13 +27,17 @@ built here:
 | DPI-C | Works | `c_add(40, 2)` from SystemVerilog returned 42 |
 | Assertions and coverage | Partly | Two goto repetition bugs fixed; every attempt's pass action now runs on an edge where another attempt fails (`6f35f78`, pushed); an `or` of fixed-length sequences now fails when every operand fails, and a negated property runs one action per attempt (`778ead6`, pushed); remaining assertion gaps below. Coverage is wired into the traffic flow (`make coverage`): line, branch, toggle, expression, covergroups, merge and reports work. FSM coverage: our fixes make Verilator detect FSMs with an active-low reset (`de70449`, pushed) and record transitions written inside `if`/`else` (`3fae042`, pushed), also in the branches of FSMs written as an if/else-if chain (`c39fcb1`, pushed), including ternaries that branch coverage rewrites (`dca13ad`, pushed); FSMs without an enum may keep the state in a case item (`64573dd`, pushed). |
 
-The wider wish list (four-state, SDF, UPF, VHDL, AMS, debug database) is not
-started; see "Roadmap". The debugger features of the wish list exist since
-2026-12-02 as ODS (done item 23), without a debug database.
+Of the wider wish list, SDF, UPF, VHDL and AMS are not started; see
+"Roadmap". The debugger features of the wish list exist since 2026-12-02 as
+ODS (done item 23). Since 2026-12-03 the simulator records UVM debug data
+itself (`--uvm-debug`: factory, topology, sequences, config and resource
+databases), and ODS shows it and keeps a whole run in one indexed database
+(done item 27). Four-state X/Z simulation is the item in progress
+(2026-12-04).
 
 ## Where everything is
 
-There is no database. The work is a git branch plus files in these places:
+The work is a set of git branches plus files in these places:
 
 | What | Path |
 |---|---|
@@ -44,6 +48,8 @@ There is no database. The work is a git branch plus files in these places:
 | Pushed branches: FSM fixes 5 to 7 | Each on top of the one before, pushed 2026-12-02: https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-ifchain-arcs (head `c39fcb1`, FSM arcs inside if-chain branches, on top of `3fae042`), https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-branch-ternary (head `dca13ad`, ternaries under branch coverage) and https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-nonenum-hold (head `64573dd`, holds in FSMs without an enum; has all seven fixes) |
 | Pushed branch: assertion fix 8 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-same-edge-pass (head `6f35f78`, pass actions on a failing edge, on top of `64573dd`; pushed 2026-12-03; has the first eight fixes) |
 | Pushed branch: assertion fix 9 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-or-reject (head `778ead6`, an `or` that fails, on top of `6f35f78`; pushed 2026-12-03; has all nine fixes) |
+| Local branch: UVM debug capture | `ovs-uvm-debug` (head `7661c4e`, `--uvm-debug`, on top of `778ead6`; committed 2026-12-03, not pushed), checked out in the worktree below |
+| Verilator worktree for the new work (WSL) | `/home/jagadeesh/vl-ovs`: a git worktree of the clone with its own build (`export VERILATOR_ROOT=~/vl-ovs`); test logs in `~/vl-ovs-tests` |
 | Verilator source clone (WSL) | `/home/jagadeesh/verilator`, from Windows `\\wsl.localhost\Ubuntu\home\jagadeesh\verilator` |
 | Remotes in the clone | `origin` = the fork, `upstream` = verilator/verilator |
 | Built Verilator (with all nine fixes) | `/home/jagadeesh/verilator/bin/verilator` (5.055 devel) |
@@ -77,9 +83,10 @@ There is no database. The work is a git branch plus files in these places:
 | `patches/0006-FsmDetect-follow-temporaries-into-the-next-state-var.patch` | Sixth pushed commit, ternaries under branch coverage (`dca13ad`), as a git patch |
 | `patches/0007-FsmDetect-accept-holds-in-non-enum-FSMs.patch` | Seventh pushed commit, holds in FSMs without an enum (`64573dd`), as a git patch |
 | `patches/0008-Run-the-pass-action-of-an-attempt-that-passes-on-a-f.patch` | The local commit `6f35f78` (pass actions on a failing edge) as a git patch |
-| `patches/0009-Reject-an-or-of-fixed-length-sequences-when-every-op.patch` | The local commit `778ead6` (an `or` that fails) as a git patch (`git am` all nine, in order, onto a fresh clone) |
+| `patches/0009-Reject-an-or-of-fixed-length-sequences-when-every-op.patch` | The pushed commit `778ead6` (an `or` that fails) as a git patch |
+| `patches/0010-Add-uvm-debug-record-UVM-factory-topology-sequence-a.patch` | The local commit `7661c4e` (`--uvm-debug`, not pushed) as a git patch (`git am` all ten, in order, onto a fresh clone) |
 | `scripts/json2stems.py` | Builds GTKWave's "stems" file (for its source browser) from Verilator 5.055 `--json-only` output |
-| `ods/` | ODS debugger toolkit: `ods.py` command line, `odslib/` modules, `viewer/` (HTML page template), `replay/` (checkpoint harness template), `tests/`, `README.md` |
+| `ods/` | ODS debugger toolkit: `ods.py` command line, `odslib/` modules, `viewer/` (HTML page template), `replay/` (checkpoint harness template), `tests/` (with `tests/data`, a `--uvm-debug` capture and its testbench), `README.md` |
 | `gtkwave/` | The patched GTKWave (done item 26): `overlay/src/` (changed and new GTKWave sources), `gtkwave-3.3.126-ods.patch` (the same as one patch), `build.sh` (fetch, setup, build, patch), `packages-build.txt`, `packages-test.txt`, `test/` (GUI test: `gui_harness.sh`, `step.sh`, `regression.steps`, `xkbshim.c`), `README.md` |
 | `tests/goto_sem2.sv` | Experiment: goto repetition first-cycle bug |
 | `tests/goto_fail.sv` | Experiment: failures after a goto repetition |
@@ -394,6 +401,45 @@ There is no database. The work is a git branch plus files in these places:
 
     Not checked: a real desktop. You declined screen access, so every GUI
     check ran on the virtual display, which has no window manager.
+27. **UVM debug in the simulator, resource and transaction views, unified
+    database** (2026-12-03; usage: `README_TOOL_USAGE.md` section 7 and
+    `ods/README.md`; Verilator details: `TOOL_UPDATES.md`).
+    - **Simulator:** `verilator --uvm-debug` (commit `7661c4e` on branch
+      `ovs-uvm-debug`, worktree `~/vl-ovs`, not pushed; patch 0010). The
+      bundled UVM 2020.3.2 package carries hooks that only this option
+      compiles in, placed without moving any line. The run writes
+      `ovs_uvm_debug.jsonl`: every factory creation with the override chain
+      behind it, every override with its outcome, conflicts (kept, replaced,
+      identical, duplicate, late, shadowed, unused, chain, loop), the
+      component tree with ports and connections, phases, objections, the
+      sequence tree with item requests, grants, sends and completions,
+      arbitration decisions with the waiting requests, locks and grabs, config
+      DB sets and gets, the resource pool, lookups, messages with file and
+      line, and analysis writes. New test `t_uvm_ovs_debug` checks each kind
+      (659 records); it passes, as do Verilator's copyright, docs-options,
+      whitespace and test-style checks.
+    - **ODS:** `ods.py uvm-debug` (13 text views, for example `factory`,
+      `sequences`, `lookups --name knob`, `trace --name T`); on the page, the
+      factory findings and chains, topology, sequence tree, arbitration and
+      lock lanes, a **Resources tab** (config DB, resource pool with readers
+      and writers, lookup tracing in time order), and **transaction
+      correlation**: click a transaction to move the cursor to it, zoom, add
+      its signals and open its class and sequence source and the driver
+      messages it caused; "In flight at the cursor" lists every stream.
+    - **Unified verification database:** `ods.py db build` keeps a run's
+      netlist, value changes, assertions, coverage, transactions, messages and
+      UVM capture in one SQLite file with a full-text index; `db info`,
+      `search`, `value` and `query` read it, and `html --db` makes the page
+      from it. Measured: 2 million value changes and 250,403 UVM records give
+      162 MB, built in 14.7 s, opened in 73 ms, searched in at most 7.3 ms,
+      a value found in 0.2 ms. The traffic design's database (3.6 MB) opens
+      in 96 ms.
+    - Checked: 39 ODS tests pass (24 new). In the browser pane: the Resources
+      tab, field tracing, the log's source links, sequence-tree zoom,
+      transaction clicks, the in-flight list and outlines, with no console
+      errors. Found and fixed on the way: a narrow window hid the left panel,
+      "read 0x" counts read like hex, `db build` accepted missing files, and a
+      database made from a VCD alone had no signal names to search.
 
 ## Open issues (next work)
 
@@ -446,11 +492,14 @@ and under `not` several matching attempts give one failure. Experiments:
 8. Resolved: `tb_simple` raced with the clock (fixed, done item 24) and,
    after the fix, no longer tested a force switch during a yellow (Test 6,
    done item 25).
-9. **ODS gaps**: no UVM resource database view or transaction correlation;
-   UVM transaction recording needs DPI or a testbench change; class code
-   writing through virtual interfaces is not in the netlist model (no drivers
-   shown for such signals); schematics are block level; the page holds the
-   whole waveform in memory.
+9. **ODS gaps**: the UVM views are made after the run, not refreshed while it
+   runs; no protocol decoders (AXI, APB, AHB, PCIe, USB, Ethernet);
+   `--uvm-debug` hooks only the bundled UVM 2020.3.2 package (another
+   single-file package can be prepared with `nodist/ovs_uvm_instrument`);
+   UVM's own transaction recorder is still not used; class code writing
+   through virtual interfaces is not in the netlist model (no drivers shown
+   for such signals); schematics are block level; the page holds the whole
+   waveform in memory (the database does not).
 10. **Patched GTKWave (done item 26), not done:**
     - It is not checked on a real desktop (WSLg), only on the virtual display.
     - `t`, Driver, Load and the source window need the patched build. The
@@ -462,6 +511,9 @@ and under `not` several matching attempts give one failure. Experiments:
       so it would need porting before it could be offered there.
     - The Tcl 8.6.17 behaviour could be reported to Tcl and to GTKWave.
       Reporting needs your OK.
+11. **`--uvm-debug` (done item 27) is committed only locally** (`7661c4e` on
+    `ovs-uvm-debug`). Pushing it to the fork needs your OK. `t_dist_lint_py`
+    was not run, because mypy, pylint and ruff are not installed.
 
 ## Known gaps found by the probes
 
@@ -541,7 +593,7 @@ person-years: it is the gap between Verilator and VCS, Xcelium or Questa.
 | Power-aware UPF | None | UPF (Tcl) reader, power domains and supply nets, corruption to X on power-down (needs four-state), isolation, retention, power state tables | 18-36 after four-state | Defer |
 | Mixed-language VHDL | None | A full VHDL front end into Verilator's AST | 24-60 | Use GHDL instead: `ghdl --synth --out=verilog` turns synthesizable VHDL into Verilog that Verilator compiles. Days of setup; RTL only, no VHDL testbenches |
 | AMS | Small Verilog-AMS subset (`wreal`, math functions); user-defined `nettype` unsupported | `nettype` with resolution functions for real-number modelling (3-9); true analog solving is out of scope, so co-simulate with ngspice or Xyce over DPI-C (2-4) | 5-13 | `nettype` first, if real-number modelling matters |
-| Debug database | VCD, FST and SAIF output; save/restore of model state (`--savable`, which excludes `--timing`); ODS builds its debug views from VCD, the netlist JSON, coverage data and logs, and does time travel with `--savable` checkpoints of the DUT (done item 23) | FSDB is Synopsys's proprietary format and needs their licensed writer library, so an open-source fork cannot produce it. A real indexed database for large runs is still missing | 6-12 | Use VCD with GTKWave and ODS now |
+| Debug database | VCD, FST and SAIF output; save/restore of model state (`--savable`, which excludes `--timing`); ODS builds its debug views from VCD, the netlist JSON, coverage data and logs, and does time travel with `--savable` checkpoints of the DUT (done item 23). Since 2026-12-03, `ods.py db build` keeps a run (netlist, value changes, assertions, coverage, transactions, messages, the `--uvm-debug` capture) in one indexed SQLite file (done item 27) | FSDB is Synopsys's proprietary format and needs their licensed writer library, so an open-source fork cannot produce it. Still missing: writing the database during the run (it is built afterwards from the VCD and the capture; 2 million value changes take 15 s to import) and a more compact value store for much larger runs | 2-4 more | Use VCD with GTKWave and ODS; build a database for large runs |
 
 ## How to resume
 
@@ -554,6 +606,17 @@ export VERILATOR_ROOT=$PWD
 git status                              # on sva-or-reject (778ead6, pushed)
 make -C src opt                         # rebuild after a source change (about 20-35 s incremental)
 test_regress/t/t_assert_goto_rep.py     # run one regression test
+```
+
+The new work (`--uvm-debug`, and the four-state work after it) is in a
+second worktree with its own build:
+
+```bash
+. ~/vl-deps/env.sh
+cd ~/vl-ovs && export VERILATOR_ROOT=$PWD
+git status                              # on ovs-uvm-debug (7661c4e, not pushed)
+nice -n 19 ionice -c3 make -C src opt -j2   # WSL has 4 GB: keep -j2
+cd test_regress && t/t_uvm_ovs_debug.py # about 4.5 minutes
 ```
 
 Push from Windows (Git Bash), not from WSL:

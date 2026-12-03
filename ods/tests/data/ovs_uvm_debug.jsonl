@@ -1,0 +1,659 @@
+{"k":"header","t":0.000,"tool":"ovs_uvm_debug","format":1,"uvm":"Accellera:1800.2:UVM:2020.3.2","units_per_ns":1000,"file":"obj_vlt/t_uvm_ovs_debug/ovs_uvm_debug.jsonl"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"uvm","res":"uvm_phase_state_change","id":75,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"uvm_end","res":"uvm_phase_state_change","id":77,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"uvm_sched","res":"uvm_phase_state_change","id":79,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"uvm_sched_end","res":"uvm_phase_state_change","id":81,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_reset","res":"uvm_phase_state_change","id":83,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_reset","res":"uvm_phase_state_change","id":85,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_reset","res":"uvm_phase_state_change","id":86,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"reset","res":"uvm_phase_state_change","id":88,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"reset","res":"uvm_phase_state_change","id":90,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"reset","res":"uvm_phase_state_change","id":91,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_reset","res":"uvm_phase_state_change","id":93,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_reset","res":"uvm_phase_state_change","id":95,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_reset","res":"uvm_phase_state_change","id":96,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_configure","res":"uvm_phase_state_change","id":98,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_configure","res":"uvm_phase_state_change","id":100,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_configure","res":"uvm_phase_state_change","id":101,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"configure","res":"uvm_phase_state_change","id":103,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"configure","res":"uvm_phase_state_change","id":105,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"configure","res":"uvm_phase_state_change","id":106,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_configure","res":"uvm_phase_state_change","id":108,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_configure","res":"uvm_phase_state_change","id":110,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_configure","res":"uvm_phase_state_change","id":111,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_main","res":"uvm_phase_state_change","id":113,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_main","res":"uvm_phase_state_change","id":115,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_main","res":"uvm_phase_state_change","id":116,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"main","res":"uvm_phase_state_change","id":118,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"main","res":"uvm_phase_state_change","id":120,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"main","res":"uvm_phase_state_change","id":121,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_main","res":"uvm_phase_state_change","id":123,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_main","res":"uvm_phase_state_change","id":125,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_main","res":"uvm_phase_state_change","id":126,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_shutdown","res":"uvm_phase_state_change","id":128,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_shutdown","res":"uvm_phase_state_change","id":130,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"pre_shutdown","res":"uvm_phase_state_change","id":131,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"shutdown","res":"uvm_phase_state_change","id":133,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"shutdown","res":"uvm_phase_state_change","id":135,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"shutdown","res":"uvm_phase_state_change","id":136,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_shutdown","res":"uvm_phase_state_change","id":138,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_shutdown","res":"uvm_phase_state_change","id":140,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"post_shutdown","res":"uvm_phase_state_change","id":141,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"uvm_sched","res":"uvm_phase_state_change","id":142,"chain":[]}
+{"k":"msg","t":0.000,"sev":"UVM_INFO","id":"UVM/RELNOTES","comp":"","file":"t/uvm/src/base/uvm_root.svh","line":457,"msg":"\n  ***********       IMPORTANT RELEASE NOTES         ************\n\n  This implementation of the UVM Library deviates from the 1800.2-2020\n  standard.  See the DEVIATIONS.md file contained in the release\n  for more details.\n\n----------------------------------------------------------------\nAccellera:1800.2:UVM:2020.3.2\n\nAll copyright owners for this kit are listed in NOTICE.txt\nAll Rights Reserved Worldwide\n----------------------------------------------------------------\n\n      (Specify +UVM_NO_RELNOTES to turn off this notice)\n"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"","res":"<unknown>","id":151,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_resource_debug","path":"dbg","res":"uvm_resource_debug","id":154,"chain":[]}
+{"k":"cfg","t":0.000,"op":"set","cntxt":"","scope":"*","field":"early_knob","ok":1,"n":0,"type":"int","val":"1","prec":1000,"rscope":"*"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_test_runner","path":"default_runner","res":"uvm_test_runner","id":155,"chain":[]}
+{"k":"run","t":0.000,"op":"pre_run_test"}
+{"k":"msg","t":0.000,"sev":"UVM_WARNING","id":"NO_DPI_USED","comp":"","file":"t/uvm/src/base/uvm_test_runner.svh","line":207,"msg":"We are thinking of removing support for UVM_NO_DPI.  Please try this test without it and evaluate the impact"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"common","res":"uvm_phase_state_change","id":162,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"common_end","res":"uvm_phase_state_change","id":164,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"build","res":"uvm_phase_state_change","id":166,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"build","res":"uvm_phase_state_change","id":168,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"build","res":"uvm_phase_state_change","id":169,"chain":[]}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"connect","res":"uvm_phase_state_change","id":171,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"connect","res":"uvm_phase_state_change","id":173,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"connect","res":"uvm_phase_state_change","id":174,"chain":[]}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"end_of_elaboration","res":"uvm_phase_state_change","id":176,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"end_of_elaboration","res":"uvm_phase_state_change","id":178,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"end_of_elaboration","res":"uvm_phase_state_change","id":179,"chain":[]}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"start_of_simulation","res":"uvm_phase_state_change","id":181,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"start_of_simulation","res":"uvm_phase_state_change","id":183,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"start_of_simulation","res":"uvm_phase_state_change","id":184,"chain":[]}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"run","res":"uvm_phase_state_change","id":186,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"run","res":"uvm_phase_state_change","id":188,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"run","res":"uvm_phase_state_change","id":189,"chain":[]}
+{"k":"phase","t":0.000,"phase":"run","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"extract","res":"uvm_phase_state_change","id":191,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"extract","res":"uvm_phase_state_change","id":193,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"extract","res":"uvm_phase_state_change","id":194,"chain":[]}
+{"k":"phase","t":0.000,"phase":"extract","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"check","res":"uvm_phase_state_change","id":196,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"check","res":"uvm_phase_state_change","id":198,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"check","res":"uvm_phase_state_change","id":199,"chain":[]}
+{"k":"phase","t":0.000,"phase":"check","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"report","res":"uvm_phase_state_change","id":201,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"report","res":"uvm_phase_state_change","id":203,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"report","res":"uvm_phase_state_change","id":204,"chain":[]}
+{"k":"phase","t":0.000,"phase":"report","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"final","res":"uvm_phase_state_change","id":206,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"final","res":"uvm_phase_state_change","id":208,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"final","res":"uvm_phase_state_change","id":209,"chain":[]}
+{"k":"phase","t":0.000,"phase":"final","state":"UVM_PHASE_DORMANT","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_state_change","path":"uvm","res":"uvm_phase_state_change","id":210,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"uvm_test_top","res":"uvm_report_handler","id":211,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"component","by":"name","req":"test","path":"uvm_test_top","res":"test","id":160,"chain":[]}
+{"k":"msg","t":0.000,"sev":"UVM_INFO","id":"RNTST","comp":"","file":"","line":0,"msg":"Running test test..."}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"phase_hopper_objection","res":"uvm_report_handler","id":222,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_phase_hopper","path":"default_hopper","res":"uvm_phase_hopper","id":220,"chain":[]}
+{"k":"obj","t":0.000,"op":"raise","comp":"common","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.000,"op":"raise","comp":"common.build","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"common","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_field_op","path":"field_op","res":"uvm_field_op","id":228,"chain":[]}
+{"k":"fovr","t":0.000,"kind":"type","by":"type","orig":"pkt","ovrd":"big_pkt","path":"","replace":1,"outcome":"added","prev":""}
+{"k":"fovr","t":0.000,"kind":"type","by":"type","orig":"big_pkt","ovrd":"huge_pkt","path":"","replace":1,"outcome":"added","prev":""}
+{"k":"msg","t":0.000,"sev":"UVM_INFO","id":"TPREGD","comp":"","file":"","line":0,"msg":"Original object type 'pkt' already registered to produce 'big_pkt'.  Set 'replace' argument to replace the existing entry."}
+{"k":"fovr","t":0.000,"kind":"type","by":"type","orig":"pkt","ovrd":"other_pkt","path":"","replace":0,"outcome":"kept","prev":"big_pkt"}
+{"k":"fovr","t":0.000,"kind":"type","by":"type","orig":"never_made","ovrd":"cfg_obj","path":"","replace":1,"outcome":"added","prev":""}
+{"k":"msg","t":0.000,"sev":"UVM_INFO","id":"TPREGR","comp":"","file":"","line":0,"msg":"Original object type 'never_made' already registered to produce 'cfg_obj'.  Replacing with override to produce type 'cfg_obj2'."}
+{"k":"fovr","t":0.000,"kind":"type","by":"type","orig":"never_made","ovrd":"cfg_obj2","path":"","replace":1,"outcome":"replaced","prev":"cfg_obj"}
+{"k":"fovr","t":0.000,"kind":"type","by":"name","orig":"cfg_obj","ovrd":"cfg_obj","path":"","replace":1,"outcome":"identical","prev":""}
+{"k":"msg","t":0.000,"sev":"UVM_WARNING","id":"TYPDUP","comp":"","file":"","line":0,"msg":"Requested and actual type name  arguments are identical: cfg_obj. Ignoring this override."}
+{"k":"fovr","t":0.000,"kind":"inst","by":"type","orig":"pkt_seq","ovrd":"pkt_seq_slow","path":"*.top.b","replace":1,"outcome":"added","prev":""}
+{"k":"fovr","t":0.000,"kind":"inst","by":"type","orig":"pkt_seq","ovrd":"pkt_seq_slow","path":"*.top.b","replace":1,"outcome":"duplicate","prev":""}
+{"k":"fovr","t":0.000,"kind":"inst","by":"type","orig":"pkt_seq","ovrd":"pkt_seq_fast","path":"*.b","replace":1,"outcome":"added","prev":""}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"cfg_obj","path":"uvm_test_top.c","res":"cfg_obj","id":236,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"","res":"<unknown>","id":237,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_resource_debug","path":"dbg","res":"uvm_resource_debug","id":240,"chain":[]}
+{"k":"cfg","t":0.000,"op":"set","cntxt":"uvm_test_top","scope":"uvm_test_top.e.ag","field":"cfg","ok":1,"n":0,"type":"class t.cfg_obj extends class uvm_pkg::uvm_object","val":"'{n_items:'h3, m_leaf_name:\"c\", m_inst_id:'hec, __Vrandmode:'{}, __Vconstraintmode:'{}}","prec":999,"rscope":"uvm_test_top.e.ag"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_resource_debug","path":"dbg","res":"uvm_resource_debug","id":243,"chain":[]}
+{"k":"cfg","t":0.000,"op":"set","cntxt":"uvm_test_top","scope":"uvm_test_top.e.*","field":"knob","ok":1,"n":0,"type":"int","val":"7","prec":999,"rscope":"uvm_test_top.e.*"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"","res":"<unknown>","id":244,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_resource_debug","path":"dbg","res":"uvm_resource_debug","id":246,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"e","res":"uvm_report_handler","id":248,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"component","by":"type","req":"env","path":"uvm_test_top.e","res":"env","id":247,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"ag","res":"uvm_report_handler","id":257,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"component","by":"type","req":"agent","path":"uvm_test_top.e.ag","res":"agent","id":256,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"s","res":"uvm_report_handler","id":265,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"imp","res":"uvm_report_handler","id":273,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"","res":"<unknown>","id":280,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.s.imp","scope":"uvm_test_top.e.s.imp","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"component","by":"type","req":"sb","path":"uvm_test_top.e.s","res":"sb","id":264,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag","scope":"uvm_test_top.e.ag","field":"cfg","ok":1,"n":1,"type":"class t.cfg_obj extends class uvm_pkg::uvm_object","val":"'{n_items:'h3, m_leaf_name:\"c\", m_inst_id:'hec, __Vrandmode:'{}, __Vconstraintmode:'{}}","prec":999,"rscope":"uvm_test_top.e.ag"}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag","scope":"uvm_test_top.e.ag","field":"knob","ok":1,"n":1,"type":"int","val":"7","prec":999,"rscope":"uvm_test_top.e.*"}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag","scope":"uvm_test_top.e.ag","field":"missing_knob","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"sqr","res":"uvm_report_handler","id":290,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"rsp_export","res":"uvm_report_handler","id":298,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.rsp_export","scope":"uvm_test_top.e.ag.sqr.rsp_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"sqr_rsp_analysis_fifo","res":"uvm_report_handler","id":307,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"put_export","res":"uvm_report_handler","id":315,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_export","scope":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"get_peek_export","res":"uvm_report_handler","id":324,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_peek_export","scope":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_peek_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"put_ap","res":"uvm_report_handler","id":333,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_ap","scope":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_ap","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"get_ap","res":"uvm_report_handler","id":342,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_ap","scope":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_ap","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"analysis_export","res":"uvm_report_handler","id":351,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.analysis_export","scope":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.analysis_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"req_fifo","res":"uvm_report_handler","id":360,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"put_export","res":"uvm_report_handler","id":368,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.req_fifo.put_export","scope":"uvm_test_top.e.ag.sqr.req_fifo.put_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"get_peek_export","res":"uvm_report_handler","id":377,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.req_fifo.get_peek_export","scope":"uvm_test_top.e.ag.sqr.req_fifo.get_peek_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"put_ap","res":"uvm_report_handler","id":386,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","scope":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"get_ap","res":"uvm_report_handler","id":395,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","scope":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"seq_item_export","res":"uvm_report_handler","id":404,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr.seq_item_export","scope":"uvm_test_top.e.ag.sqr.seq_item_export","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"component","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr","res":"<unknown>","id":289,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"d","res":"uvm_report_handler","id":413,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"seq_item_port","res":"uvm_report_handler","id":421,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.d.seq_item_port","scope":"uvm_test_top.e.ag.d.seq_item_port","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"rsp_port","res":"uvm_report_handler","id":430,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.d.rsp_port","scope":"uvm_test_top.e.ag.d.rsp_port","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"fcreate","t":0.000,"what":"component","by":"type","req":"drv","path":"uvm_test_top.e.ag.d","res":"drv","id":412,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"ap","res":"uvm_report_handler","id":440,"chain":[]}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.d.ap","scope":"uvm_test_top.e.ag.d.ap","field":"check_connection_relationships","ok":0,"n":0}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr","scope":"uvm_test_top.e.ag.sqr","field":"wait_for_sequences_count","ok":0,"n":0}
+{"k":"cfg","t":0.000,"op":"get","cntxt":"uvm_test_top.e.ag.sqr","scope":"uvm_test_top.e.ag.sqr","field":"wait_for_sequences_count","ok":0,"n":0}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.000,"phase":"build","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.000,"op":"raise","comp":"common.connect","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"common.build","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.000,"phase":"connect","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.000,"op":"raise","comp":"common.end_of_elaboration","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"common.connect","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"msg","t":0.000,"sev":"UVM_INFO","id":"UVM/COMP/NAMECHECK","comp":"","file":"t/uvm/src/base/uvm_traversal.svh","line":345,"msg":"This implementation of the component name checks requires DPI to be enabled"}
+{"k":"msg","t":0.000,"sev":"UVM_WARNING","id":"NO_VISIT_CHECK","comp":"","file":"t/uvm/src/base/uvm_traversal.svh","line":314,"msg":"Because UVM_REGEX_NO_DPI is defined, no uvm component name constraints will be checked"}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"comp","t":0.000,"path":"uvm_test_top","name":"uvm_test_top","type":"test","cat":"test","parent":"","depth":1,"id":160,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e","name":"e","type":"env","cat":"env","parent":"uvm_test_top","depth":2,"id":247,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag","name":"ag","type":"agent","cat":"agent","parent":"uvm_test_top.e","depth":3,"id":256,"active":"UVM_ACTIVE","conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.d","name":"d","type":"drv","cat":"driver","parent":"uvm_test_top.e.ag","depth":4,"id":412,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.d.ap","name":"ap","type":"uvm_analysis_port","cat":"port","parent":"uvm_test_top.e.ag.d","depth":5,"id":439,"conn":["uvm_test_top.e.s.imp"]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.d.rsp_port","name":"rsp_port","type":"uvm_analysis_port","cat":"port","parent":"uvm_test_top.e.ag.d","depth":5,"id":429,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.d.seq_item_port","name":"seq_item_port","type":"uvm_seq_item_pull_port","cat":"port","parent":"uvm_test_top.e.ag.d","depth":5,"id":420,"conn":["uvm_test_top.e.ag.sqr.seq_item_export"]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr","name":"sqr","type":"uvm_sequencer","cat":"sequencer","parent":"uvm_test_top.e.ag","depth":4,"id":289,"arb":"UVM_SEQ_ARB_FIFO","conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.req_fifo","name":"req_fifo","type":"uvm_tlm_fifo #(T)","cat":"component","parent":"uvm_test_top.e.ag.sqr","depth":5,"id":359,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","name":"get_ap","type":"uvm_analysis_port","cat":"port","parent":"uvm_test_top.e.ag.sqr.req_fifo","depth":6,"id":394,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.req_fifo.get_peek_export","name":"get_peek_export","type":"uvm_get_peek_imp","cat":"imp","parent":"uvm_test_top.e.ag.sqr.req_fifo","depth":6,"id":376,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","name":"put_ap","type":"uvm_analysis_port","cat":"port","parent":"uvm_test_top.e.ag.sqr.req_fifo","depth":6,"id":385,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.req_fifo.put_export","name":"put_export","type":"uvm_put_imp","cat":"imp","parent":"uvm_test_top.e.ag.sqr.req_fifo","depth":6,"id":367,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.rsp_export","name":"rsp_export","type":"uvm_analysis_export","cat":"export","parent":"uvm_test_top.e.ag.sqr","depth":5,"id":297,"conn":["uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.analysis_export"]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.seq_item_export","name":"seq_item_export","type":"uvm_seq_item_pull_imp","cat":"imp","parent":"uvm_test_top.e.ag.sqr","depth":5,"id":403,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo","name":"sqr_rsp_analysis_fifo","type":"uvm_tlm_fifo #(T)","cat":"component","parent":"uvm_test_top.e.ag.sqr","depth":5,"id":306,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.analysis_export","name":"analysis_export","type":"uvm_analysis_imp","cat":"imp","parent":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo","depth":6,"id":350,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_ap","name":"get_ap","type":"uvm_analysis_port","cat":"port","parent":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo","depth":6,"id":341,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_peek_export","name":"get_peek_export","type":"uvm_get_peek_imp","cat":"imp","parent":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo","depth":6,"id":323,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_ap","name":"put_ap","type":"uvm_analysis_port","cat":"port","parent":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo","depth":6,"id":332,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_export","name":"put_export","type":"uvm_put_imp","cat":"imp","parent":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo","depth":6,"id":314,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.s","name":"s","type":"sb","cat":"scoreboard","parent":"uvm_test_top.e","depth":3,"id":264,"conn":[]}
+{"k":"comp","t":0.000,"path":"uvm_test_top.e.s.imp","name":"imp","type":"uvm_analysis_imp","cat":"imp","parent":"uvm_test_top.e.s","depth":4,"id":272,"conn":[]}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.000,"phase":"end_of_elaboration","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.000,"op":"raise","comp":"common.start_of_simulation","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"common.end_of_elaboration","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.000,"phase":"start_of_simulation","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.000,"phase":"run","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.000,"op":"raise","comp":"common.run","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"phase","t":0.000,"phase":"run","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"common.start_of_simulation","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"run","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.000,"phase":"run","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"run_objection","res":"uvm_report_handler","id":461,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"run_objection","res":"uvm_objection","id":460,"chain":[]}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm_test_top","objection":"run_objection","desc":"running top_seq","count":1,"total":1}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"top.automatic_phase_objection","res":"<unknown>","id":470,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"top.starting_phase","res":"<unknown>","id":471,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"top_seq","path":"uvm_test_top.e.ag.sqr.top","res":"top_seq","id":466,"chain":[]}
+{"k":"seq","t":0.000,"op":"start","id":466,"name":"uvm_test_top.e.ag.sqr.top","type":"top_seq","sqr":"uvm_test_top.e.ag.sqr","parent":-1,"prio":100}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"a.automatic_phase_objection","res":"<unknown>","id":480,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"a.starting_phase","res":"<unknown>","id":481,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"pkt_seq","path":"uvm_test_top.e.ag.sqr.top.a","res":"pkt_seq","id":476,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"b.automatic_phase_objection","res":"<unknown>","id":486,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"b.starting_phase","res":"<unknown>","id":487,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"pkt_seq","path":"uvm_test_top.e.ag.sqr.top.b","res":"pkt_seq_slow","id":482,"chain":[{"kind":"inst","orig":"pkt_seq","ovrd":"pkt_seq_slow","path":"*.top.b"}]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"l.automatic_phase_objection","res":"<unknown>","id":492,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"l.starting_phase","res":"<unknown>","id":493,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"lock_seq","path":"uvm_test_top.e.ag.sqr.top.l","res":"lock_seq","id":488,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"g.automatic_phase_objection","res":"<unknown>","id":498,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"<unknown>","path":"g.starting_phase","res":"<unknown>","id":499,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"lock_seq","path":"uvm_test_top.e.ag.sqr.top.g","res":"lock_seq","id":494,"chain":[]}
+{"k":"seq","t":0.000,"op":"start","id":476,"name":"uvm_test_top.e.ag.sqr.top.a","type":"pkt_seq","sqr":"uvm_test_top.e.ag.sqr","parent":466,"prio":100}
+{"k":"seq","t":0.000,"op":"start","id":482,"name":"uvm_test_top.e.ag.sqr.top.b","type":"pkt_seq_slow","sqr":"uvm_test_top.e.ag.sqr","parent":466,"prio":200}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.a.p","res":"huge_pkt","id":502,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.000,"op":"request","id":502,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.000,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":476,"rid":0,"prio":100,"lock":0}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.b.p","res":"huge_pkt","id":506,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.000,"op":"request","id":506,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.000,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":482,"rid":1,"prio":200,"lock":0}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.pre_reset","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"arb","t":0.000,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":1,"seq":482,"prio":200,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":0},{"rid":1,"seq":482,"prio":200,"lock":0,"blocked":0}]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"pre_reset_objection","res":"uvm_report_handler","id":512,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"pre_reset_objection","res":"uvm_objection","id":511,"chain":[]}
+{"k":"arb","t":0.000,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":482,"rid":1}
+{"k":"item","t":0.000,"op":"grant","id":506,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.000,"op":"send","id":506,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=2 data=0x20"}
+{"k":"write","t":0.000,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h20, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h0, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h1fa, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_reset","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.reset","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.pre_reset","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"reset_objection","res":"uvm_report_handler","id":519,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"reset_objection","res":"uvm_objection","id":518,"chain":[]}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"reset","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.post_reset","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.reset","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"post_reset_objection","res":"uvm_report_handler","id":526,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"post_reset_objection","res":"uvm_objection","id":525,"chain":[]}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_reset","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.pre_configure","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.post_reset","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"pre_configure_objection","res":"uvm_report_handler","id":533,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"pre_configure_objection","res":"uvm_objection","id":532,"chain":[]}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_configure","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.configure","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.pre_configure","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"configure_objection","res":"uvm_report_handler","id":540,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"configure_objection","res":"uvm_objection","id":539,"chain":[]}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"configure","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.post_configure","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.configure","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"post_configure_objection","res":"uvm_report_handler","id":547,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"post_configure_objection","res":"uvm_objection","id":546,"chain":[]}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_configure","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.pre_main","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.post_configure","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"pre_main_objection","res":"uvm_report_handler","id":554,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"pre_main_objection","res":"uvm_objection","id":553,"chain":[]}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_main","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.main","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.pre_main","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"main_objection","res":"uvm_report_handler","id":561,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"main_objection","res":"uvm_objection","id":560,"chain":[]}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"main","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.post_main","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.main","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"post_main_objection","res":"uvm_report_handler","id":568,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"post_main_objection","res":"uvm_objection","id":567,"chain":[]}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_main","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.pre_shutdown","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.post_main","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"pre_shutdown_objection","res":"uvm_report_handler","id":575,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"pre_shutdown_objection","res":"uvm_objection","id":574,"chain":[]}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"pre_shutdown","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.shutdown","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.pre_shutdown","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"shutdown_objection","res":"uvm_report_handler","id":582,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"shutdown_objection","res":"uvm_objection","id":581,"chain":[]}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"shutdown","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_shutdown","state":"UVM_PHASE_SCHEDULED","domain":"uvm"}
+{"k":"obj","t":0.000,"op":"raise","comp":"uvm.uvm_sched.post_shutdown","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.000,"op":"drop","comp":"uvm.uvm_sched.shutdown","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.000,"phase":"post_shutdown","state":"UVM_PHASE_SYNCING","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_shutdown","state":"UVM_PHASE_STARTED","domain":"uvm"}
+{"k":"phase","t":0.000,"phase":"post_shutdown","state":"UVM_PHASE_EXECUTING","domain":"uvm"}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_report_handler","path":"post_shutdown_objection","res":"uvm_report_handler","id":589,"chain":[]}
+{"k":"fcreate","t":0.000,"what":"object","by":"type","req":"uvm_objection","path":"post_shutdown_objection","res":"uvm_objection","id":588,"chain":[]}
+{"k":"write","t":0.010,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h20, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h0, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h1fa, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.010,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=2 data=0x20"}
+{"k":"write","t":0.010,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h20, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h0, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h1fa, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.010,"op":"done","id":506,"tid":1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"fcreate","t":0.010,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.b.p","res":"huge_pkt","id":597,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.010,"op":"request","id":597,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.010,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":482,"rid":2,"prio":200,"lock":0}
+{"k":"arb","t":0.010,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":2,"seq":482,"prio":200,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":0},{"rid":2,"seq":482,"prio":200,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.010,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":482,"rid":2}
+{"k":"item","t":0.010,"op":"grant","id":597,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.010,"op":"send","id":597,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=2 data=0x21"}
+{"k":"write","t":0.010,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h21, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'ha, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h255, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"seq","t":0.015,"op":"start","id":488,"name":"uvm_test_top.e.ag.sqr.top.l","type":"lock_seq","sqr":"uvm_test_top.e.ag.sqr","parent":466,"prio":100}
+{"k":"lock","t":0.015,"op":"lock_request","sqr":"uvm_test_top.e.ag.sqr","seq":488}
+{"k":"lock","t":0.015,"op":"lock_granted","sqr":"uvm_test_top.e.ag.sqr","seq":488}
+{"k":"fcreate","t":0.015,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.l.p","res":"huge_pkt","id":602,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.015,"op":"request","id":602,"tid":-1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.015,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":488,"rid":4,"prio":100,"lock":0}
+{"k":"write","t":0.020,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h21, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'ha, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h255, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.020,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=2 data=0x21"}
+{"k":"write","t":0.020,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h21, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'ha, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h255, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.020,"op":"done","id":597,"tid":2,"seq":482,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"fcreate","t":0.020,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.b.p","res":"huge_pkt","id":608,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.020,"op":"request","id":608,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.020,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":482,"rid":5,"prio":200,"lock":0}
+{"k":"arb","t":0.020,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":4,"seq":488,"prio":100,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":1},{"rid":4,"seq":488,"prio":100,"lock":0,"blocked":0},{"rid":5,"seq":482,"prio":200,"lock":0,"blocked":1}]}
+{"k":"arb","t":0.020,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":488,"rid":4}
+{"k":"item","t":0.020,"op":"grant","id":602,"tid":-1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.020,"op":"send","id":602,"tid":-1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=8 data=0xaa"}
+{"k":"write","t":0.020,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h8, m_sequence_id:'h4, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h14, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h25a, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.030,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h8, m_sequence_id:'h4, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h14, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h25a, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.030,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=8 data=0xaa"}
+{"k":"write","t":0.030,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h8, m_sequence_id:'h4, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h14, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h25a, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.030,"op":"done","id":602,"tid":1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"fcreate","t":0.030,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.l.p","res":"huge_pkt","id":614,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.030,"op":"request","id":614,"tid":-1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.030,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":488,"rid":6,"prio":100,"lock":0}
+{"k":"arb","t":0.030,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":6,"seq":488,"prio":100,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":1},{"rid":5,"seq":482,"prio":200,"lock":0,"blocked":1},{"rid":6,"seq":488,"prio":100,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.030,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":488,"rid":6}
+{"k":"item","t":0.030,"op":"grant","id":614,"tid":-1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.030,"op":"send","id":614,"tid":-1,"seq":488,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=8 data=0xaa"}
+{"k":"write","t":0.030,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h8, m_sequence_id:'h4, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h1e, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h266, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"seq","t":0.035,"op":"start","id":494,"name":"uvm_test_top.e.ag.sqr.top.g","type":"lock_seq","sqr":"uvm_test_top.e.ag.sqr","parent":466,"prio":100}
+{"k":"lock","t":0.035,"op":"grab_request","sqr":"uvm_test_top.e.ag.sqr","seq":494}
+{"k":"write","t":0.040,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h8, m_sequence_id:'h4, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h1e, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h266, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.040,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=8 data=0xaa"}
+{"k":"write","t":0.040,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h8, m_sequence_id:'h4, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h1e, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h266, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.040,"op":"done","id":614,"tid":2,"seq":488,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"lock","t":0.040,"op":"release","sqr":"uvm_test_top.e.ag.sqr","seq":488}
+{"k":"lock","t":0.040,"op":"grab_granted","sqr":"uvm_test_top.e.ag.sqr","seq":494}
+{"k":"fcreate","t":0.040,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.g.p","res":"huge_pkt","id":621,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.040,"op":"request","id":621,"tid":-1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.040,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":494,"rid":8,"prio":100,"lock":0}
+{"k":"seq","t":0.040,"op":"end","id":488,"state":"UVM_FINISHED"}
+{"k":"fcreate","t":0.040,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.l.automatic_phase_objection","res":"<unknown>","id":625,"chain":[]}
+{"k":"fcreate","t":0.040,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.l.starting_phase","res":"<unknown>","id":626,"chain":[]}
+{"k":"arb","t":0.040,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":8,"seq":494,"prio":100,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":1},{"rid":5,"seq":482,"prio":200,"lock":0,"blocked":1},{"rid":8,"seq":494,"prio":100,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.040,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":494,"rid":8}
+{"k":"item","t":0.040,"op":"grant","id":621,"tid":-1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.040,"op":"send","id":621,"tid":-1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=9 data=0xaa"}
+{"k":"write","t":0.040,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h9, m_sequence_id:'h5, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h28, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h26d, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.050,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h9, m_sequence_id:'h5, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h28, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h26d, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.050,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=9 data=0xaa"}
+{"k":"write","t":0.050,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h9, m_sequence_id:'h5, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h28, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h26d, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.050,"op":"done","id":621,"tid":1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"fcreate","t":0.050,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.g.p","res":"huge_pkt","id":629,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.050,"op":"request","id":629,"tid":-1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.050,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":494,"rid":9,"prio":100,"lock":0}
+{"k":"arb","t":0.050,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":9,"seq":494,"prio":100,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":1},{"rid":5,"seq":482,"prio":200,"lock":0,"blocked":1},{"rid":9,"seq":494,"prio":100,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.050,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":494,"rid":9}
+{"k":"item","t":0.050,"op":"grant","id":629,"tid":-1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.050,"op":"send","id":629,"tid":-1,"seq":494,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=9 data=0xaa"}
+{"k":"write","t":0.050,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h9, m_sequence_id:'h5, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h32, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h275, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.060,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h9, m_sequence_id:'h5, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h32, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h275, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.060,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=9 data=0xaa"}
+{"k":"write","t":0.060,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'haa, src:'h9, m_sequence_id:'h5, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::lock_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h32, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h275, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.060,"op":"done","id":629,"tid":2,"seq":494,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"lock","t":0.060,"op":"release","sqr":"uvm_test_top.e.ag.sqr","seq":494}
+{"k":"seq","t":0.060,"op":"end","id":494,"state":"UVM_FINISHED"}
+{"k":"fcreate","t":0.060,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.g.automatic_phase_objection","res":"<unknown>","id":635,"chain":[]}
+{"k":"fcreate","t":0.060,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.g.starting_phase","res":"<unknown>","id":636,"chain":[]}
+{"k":"arb","t":0.060,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":5,"seq":482,"prio":200,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":0},{"rid":5,"seq":482,"prio":200,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.060,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":482,"rid":5}
+{"k":"item","t":0.060,"op":"grant","id":608,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.060,"op":"send","id":608,"tid":-1,"seq":482,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=2 data=0x22"}
+{"k":"write","t":0.060,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h22, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h3, begin_time:'h3c, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h260, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.070,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h22, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h3, begin_time:'h3c, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h260, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.070,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=2 data=0x22"}
+{"k":"write","t":0.070,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h22, src:'h2, m_sequence_id:'h3, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq_slow, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h3, begin_time:'h3c, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h260, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.070,"op":"done","id":608,"tid":3,"seq":482,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"seq","t":0.070,"op":"end","id":482,"state":"UVM_FINISHED"}
+{"k":"fcreate","t":0.070,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.b.automatic_phase_objection","res":"<unknown>","id":639,"chain":[]}
+{"k":"fcreate","t":0.070,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.b.starting_phase","res":"<unknown>","id":640,"chain":[]}
+{"k":"arb","t":0.070,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":0,"seq":476,"prio":100,"wait":[{"rid":0,"seq":476,"prio":100,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.070,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":476,"rid":0}
+{"k":"item","t":0.070,"op":"grant","id":502,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.070,"op":"send","id":502,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=1 data=0x10"}
+{"k":"write","t":0.070,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h10, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h46, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h1f6, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.080,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h10, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h46, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h1f6, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.080,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=1 data=0x10"}
+{"k":"write","t":0.080,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h10, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h1, begin_time:'h46, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h1f6, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.080,"op":"done","id":502,"tid":1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"fcreate","t":0.080,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.a.p","res":"huge_pkt","id":643,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.080,"op":"request","id":643,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.080,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":476,"rid":10,"prio":100,"lock":0}
+{"k":"arb","t":0.080,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":10,"seq":476,"prio":100,"wait":[{"rid":10,"seq":476,"prio":100,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.080,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":476,"rid":10}
+{"k":"item","t":0.080,"op":"grant","id":643,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.080,"op":"send","id":643,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=1 data=0x11"}
+{"k":"write","t":0.080,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h11, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h50, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h283, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.090,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h11, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h50, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h283, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.090,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=1 data=0x11"}
+{"k":"write","t":0.090,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h11, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h2, begin_time:'h50, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h283, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.090,"op":"done","id":643,"tid":2,"seq":476,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"fcreate","t":0.090,"what":"object","by":"type","req":"pkt","path":"uvm_test_top.e.ag.sqr.top.a.p","res":"huge_pkt","id":649,"chain":[{"kind":"type","orig":"pkt","ovrd":"big_pkt","path":""},{"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":""}]}
+{"k":"item","t":0.090,"op":"request","id":649,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt"}
+{"k":"arb","t":0.090,"op":"req","sqr":"uvm_test_top.e.ag.sqr","seq":476,"rid":11,"prio":100,"lock":0}
+{"k":"arb","t":0.090,"op":"select","sqr":"uvm_test_top.e.ag.sqr","mode":"UVM_SEQ_ARB_STRICT_FIFO","rid":11,"seq":476,"prio":100,"wait":[{"rid":11,"seq":476,"prio":100,"lock":0,"blocked":0}]}
+{"k":"arb","t":0.090,"op":"grant","sqr":"uvm_test_top.e.ag.sqr","seq":476,"rid":11}
+{"k":"item","t":0.090,"op":"grant","id":649,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"item","t":0.090,"op":"send","id":649,"tid":-1,"seq":476,"sqr":"uvm_test_top.e.ag.sqr","type":"huge_pkt","val":"src=1 data=0x12"}
+{"k":"write","t":0.090,"port":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h12, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h3, begin_time:'h5a, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h289, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"write","t":0.100,"port":"uvm_test_top.e.ag.d.ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h12, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h3, begin_time:'h5a, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h289, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"msg","t":0.100,"sev":"UVM_INFO","id":"DRV","comp":"uvm_test_top.e.ag.d","file":"t/t_uvm_ovs_debug.v","line":176,"msg":"src=1 data=0x12"}
+{"k":"write","t":0.100,"port":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","type":"class t.pkt extends class uvm_pkg::uvm_sequence_item","val":"'{data:'h12, src:'h1, m_sequence_id:'h2, m_use_sequence_info:'h1, m_depth:'h3, m_sequencer:uvm_pkg::uvm_sequencer__pifb4e4a82, m_parent_sequence:t::pkt_seq, print_sequence_info:'h0, events:uvm_pkg::uvm_object_string_pool__pi5f4a92bc, m_transaction_id:'h3, begin_time:'h5a, end_time:'hffffffffffffffff, accept_time:'hffffffffffffffff, initiator:null, stream_handle:null, tr_recorder:null, begin_event:uvm_pkg::uvm_event_, end_event:uvm_pkg::uvm_event_, m_leaf_name:\"p\", m_inst_id:'h289, __Vrandmode:'{}, __Vconstraintmode:'{}}"}
+{"k":"item","t":0.100,"op":"done","id":649,"tid":3,"seq":476,"sqr":"uvm_test_top.e.ag.sqr"}
+{"k":"seq","t":0.100,"op":"end","id":476,"state":"UVM_FINISHED"}
+{"k":"fcreate","t":0.100,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.a.automatic_phase_objection","res":"<unknown>","id":655,"chain":[]}
+{"k":"fcreate","t":0.100,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.a.starting_phase","res":"<unknown>","id":656,"chain":[]}
+{"k":"seq","t":0.100,"op":"end","id":466,"state":"UVM_FINISHED"}
+{"k":"fcreate","t":0.100,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.automatic_phase_objection","res":"<unknown>","id":657,"chain":[]}
+{"k":"fcreate","t":0.100,"what":"object","by":"type","req":"<unknown>","path":"uvm_test_top.e.ag.sqr.uvm_test_top.e.ag.sqr.top.starting_phase","res":"<unknown>","id":658,"chain":[]}
+{"k":"fovr","t":0.100,"kind":"type","by":"type","orig":"cfg_obj","ovrd":"cfg_obj2","path":"","replace":1,"outcome":"added","prev":"","late":{"first":0.000,"path":"uvm_test_top.c"}}
+{"k":"obj","t":0.100,"op":"drop","comp":"uvm_test_top","objection":"run_objection","desc":"running top_seq","count":1,"total":0}
+{"k":"phase","t":0.100,"phase":"run","state":"UVM_PHASE_READY_TO_END","domain":"common"}
+{"k":"phase","t":0.100,"phase":"post_shutdown","state":"UVM_PHASE_READY_TO_END","domain":"uvm"}
+{"k":"phase","t":0.100,"phase":"run","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"post_shutdown","state":"UVM_PHASE_ENDED","domain":"uvm"}
+{"k":"phase","t":0.100,"phase":"run","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.100,"phase":"post_shutdown","state":"UVM_PHASE_CLEANUP","domain":"uvm"}
+{"k":"phase","t":0.100,"phase":"run","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.100,"phase":"post_shutdown","state":"UVM_PHASE_DONE","domain":"uvm"}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.100,"op":"raise","comp":"common.extract","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"common.run","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"obj","t":0.100,"op":"raise","comp":"uvm.uvm_sched_end","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"uvm.uvm_sched.post_shutdown","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"obj","t":0.100,"op":"raise","comp":"uvm.uvm_end","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"uvm.uvm_sched_end","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"obj","t":0.100,"op":"drop","comp":"uvm.uvm_end","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.100,"phase":"extract","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.100,"op":"raise","comp":"common.check","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"common.extract","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.100,"phase":"check","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.100,"op":"raise","comp":"common.report","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"common.check","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.100,"phase":"report","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_SCHEDULED","domain":"common"}
+{"k":"obj","t":0.100,"op":"raise","comp":"common.final","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"common.report","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_SYNCING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_STARTED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_EXECUTING","domain":"common"}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_ENDED","domain":"common"}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_CLEANUP","domain":"common"}
+{"k":"phase","t":0.100,"phase":"final","state":"UVM_PHASE_DONE","domain":"common"}
+{"k":"obj","t":0.100,"op":"raise","comp":"common.common_end","objection":"phase_hopper_objection","desc":"phase scheduled","count":1,"total":1}
+{"k":"obj","t":0.100,"op":"drop","comp":"common.final","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"obj","t":0.100,"op":"drop","comp":"common.common_end","objection":"phase_hopper_objection","desc":"phase done","count":1,"total":0}
+{"k":"fstate","t":0.100,"kind":"type","orig":"cfg_obj","ovrd":"cfg_obj2","path":"","replace":1,"used":0}
+{"k":"fstate","t":0.100,"kind":"type","orig":"never_made","ovrd":"cfg_obj2","path":"","replace":1,"used":0}
+{"k":"fstate","t":0.100,"kind":"type","orig":"big_pkt","ovrd":"huge_pkt","path":"","replace":1,"used":10}
+{"k":"fstate","t":0.100,"kind":"type","orig":"pkt","ovrd":"big_pkt","path":"","replace":1,"used":10}
+{"k":"fstate","t":0.100,"kind":"inst","orig":"pkt_seq","ovrd":"pkt_seq_slow","path":"*.top.b","replace":0,"used":1}
+{"k":"fstate","t":0.100,"kind":"inst","orig":"pkt_seq","ovrd":"pkt_seq_fast","path":"*.b","replace":0,"used":0}
+{"k":"ftypes","t":0.100,"n":181,"names":["<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","<unknown>","agent","big_pkt","cfg_obj","cfg_obj2","drv","env","huge_pkt","lock_seq","never_made","other_pkt","pkt","pkt_seq","pkt_seq_fast","pkt_seq_slow","sb","test","top_seq","uvm_agent","uvm_barrier","uvm_callback","uvm_cause_effect_link","uvm_comparer","uvm_component","uvm_copier","uvm_env","uvm_event_base","uvm_field_op","uvm_line_printer","uvm_mem_access_seq","uvm_mem_shared_access_seq","uvm_mem_single_access_seq","uvm_mem_single_walk_seq","uvm_mem_walk_seq","uvm_monitor","uvm_objection","uvm_packer","uvm_packer_array_extension","uvm_parent_child_link","uvm_phase_hopper","uvm_phase_state_change","uvm_printer","uvm_recorder","uvm_reg_access_seq","uvm_reg_adapter","uvm_reg_backdoor","uvm_reg_bit_bash_seq","uvm_reg_block","uvm_reg_cbs","uvm_reg_err_service","uvm_reg_field","uvm_reg_file","uvm_reg_frontdoor","uvm_reg_hw_reset_seq","uvm_reg_item","uvm_reg_map","uvm_reg_mem_access_seq","uvm_reg_mem_built_in_seq","uvm_reg_mem_hdl_paths_seq","uvm_reg_mem_shared_access_seq","uvm_reg_read_only_cbs","uvm_reg_seq_base","uvm_reg_shared_access_seq","uvm_reg_single_access_seq","uvm_reg_single_bit_bash_seq","uvm_reg_tlm_adapter","uvm_reg_write_only_cbs","uvm_related_link","uvm_report_handler","uvm_report_message","uvm_report_message_element_container","uvm_resource_debug","uvm_scoreboard","uvm_sequence_base","uvm_sequence_item","uvm_sequence_library_cfg","uvm_table_printer","uvm_test","uvm_test_done","uvm_test_runner","uvm_text_recorder","uvm_text_tr_database","uvm_text_tr_stream","uvm_tlm_generic_payload","uvm_tree_printer","uvm_vreg_cbs","uvm_vreg_field","uvm_vreg_field_cbs"]}
+{"k":"fconflict","t":0.100,"what":"kept","kind":"type","orig":"pkt","ovrd":"other_pkt","path":"","prev":"big_pkt","detail":"type override 'pkt' -> 'other_pkt' ignored: 'pkt' already produces 'big_pkt' and replace=0"}
+{"k":"fconflict","t":0.100,"what":"replaced","kind":"type","orig":"never_made","ovrd":"cfg_obj2","path":"","prev":"cfg_obj","detail":"type override 'never_made' -> 'cfg_obj2' replaced the earlier override to 'cfg_obj'"}
+{"k":"fconflict","t":0.100,"what":"identical","kind":"type","orig":"cfg_obj","ovrd":"cfg_obj","path":"","prev":"","detail":"type override 'cfg_obj' -> 'cfg_obj' ignored: a type cannot override itself"}
+{"k":"fconflict","t":0.100,"what":"duplicate","kind":"inst","orig":"pkt_seq","ovrd":"pkt_seq_slow","path":"*.top.b","prev":"","detail":"instance override 'pkt_seq' -> 'pkt_seq_slow' at '*.top.b' set more than once"}
+{"k":"fconflict","t":0.100,"what":"late","kind":"type","orig":"cfg_obj","ovrd":"cfg_obj2","path":"","prev":"","detail":"type override 'cfg_obj' -> 'cfg_obj2' set at 0.100 ns, after 'cfg_obj' was created at uvm_test_top.c, which did not get it"}
+{"k":"fconflict","t":0.100,"what":"unused","kind":"type","orig":"never_made","ovrd":"cfg_obj2","path":"","prev":"","detail":"type override 'never_made' -> 'cfg_obj2' never applied: no 'never_made' was created"}
+{"k":"fconflict","t":0.100,"what":"shadowed","kind":"inst","orig":"pkt_seq","ovrd":"pkt_seq_fast","path":"*.b","prev":"","detail":"instance override 'pkt_seq' -> 'pkt_seq_fast' at '*.b' never applied although 'pkt_seq' was created at uvm_test_top.e.ag.sqr.top.b: another override took precedence"}
+{"k":"fconflict","t":0.100,"what":"chain","kind":"type","orig":"pkt","ovrd":"huge_pkt","path":"","prev":"","detail":"override chain pkt -> big_pkt -> huge_pkt"}
+{"k":"rsrc","t":0.100,"name":"cfg","scope":"uvm_test_top.e.ag","type":"class t.cfg_obj extends class uvm_pkg::uvm_object","val":"'{n_items:'h3, m_leaf_name:\"c\", m_inst_id:'hec, __Vrandmode:'{}, __Vconstraintmode:'{}}","prec":999,"ro":0,"access":[{"who":"uvm_test_top","r":0,"w":1,"rt":0.000,"wt":0.000},{"who":"uvm_test_top.e.ag","r":1,"w":0,"rt":0.000,"wt":0.000}]}
+{"k":"rsrc","t":0.100,"name":"early_knob","scope":"*","type":"int","val":"1","prec":1000,"ro":0,"access":[{"who":"","r":0,"w":1,"rt":0.000,"wt":0.000}]}
+{"k":"rsrc","t":0.100,"name":"knob","scope":"uvm_test_top.e.*","type":"int","val":"7","prec":999,"ro":0,"access":[{"who":"uvm_test_top","r":0,"w":1,"rt":0.000,"wt":0.000},{"who":"uvm_test_top.e.ag","r":1,"w":0,"rt":0.000,"wt":0.000}]}
+{"k":"rsrc","t":0.100,"name":"mode","scope":"shared","type":"string","val":"\"fast\"","prec":1000,"ro":0,"access":[{"who":"uvm_test_top","r":1,"w":1,"rt":0.000,"wt":0.000}]}
+{"k":"lookup","t":0.000,"name":"mode","scope":"shared","ok":1,"type":"string","rscope":"shared","prec":1000}
+{"k":"cstate","t":0.100,"path":"<top>","counts":{"UVM_INFO":5,"UVM_WARNING":3,"config_set":1}}
+{"k":"cstate","t":0.100,"path":"common","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.build","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.check","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.common_end","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.connect","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.end_of_elaboration","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.extract","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.final","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.report","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.run","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"common.start_of_simulation","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_end","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.configure","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.main","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.post_configure","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.post_main","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.post_reset","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.post_shutdown","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.pre_configure","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.pre_main","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.pre_reset","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.pre_shutdown","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.reset","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched.shutdown","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm.uvm_sched_end","counts":{"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top","counts":{"config_set":2,"objections_raised":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag","counts":{"config_get":2,"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.d","counts":{"UVM_INFO":10}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.d.ap","counts":{"config_get_miss":1,"writes":10}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.d.rsp_port","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.d.seq_item_port","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr","counts":{"arbitrations":10,"config_get_miss":2,"items":10,"locks":2,"max_waiting":3,"sequences":5}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.req_fifo.get_ap","counts":{"config_get_miss":1,"writes":10}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.req_fifo.get_peek_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.req_fifo.put_ap","counts":{"config_get_miss":1,"writes":10}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.req_fifo.put_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.rsp_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.seq_item_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.analysis_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_ap","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.get_peek_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_ap","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.ag.sqr.sqr_rsp_analysis_fifo.put_export","counts":{"config_get_miss":1}}
+{"k":"cstate","t":0.100,"path":"uvm_test_top.e.s.imp","counts":{"config_get_miss":1}}
+{"k":"end","t":0.100,"why":"post_run_test","records":659}

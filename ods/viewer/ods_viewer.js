@@ -160,6 +160,7 @@ function setCursor(t, quiet) {
   if (S.cursor < S.t0 || S.cursor > S.t1) { const w = S.t1 - S.t0; S.t0 = Math.max(0, S.cursor - w / 2); S.t1 = S.t0 + w; }
   if (!quiet) { renderWhy(); renderDrivers(); redraw(); }
   else { renderWhy(); renderDrivers(); }
+  markTxnRows();
 }
 
 // ---------------------------------------------------------------- wave drawing
@@ -206,7 +207,7 @@ function drawWave() {
   g.fillStyle = css("--panel"); g.fillRect(0, 0, w, h);
   const step = niceStep(S.t1 - S.t0, w); g.strokeStyle = css("--grid");
   for (let t = Math.ceil(S.t0 / step) * step; t <= S.t1; t += step) { const x = Math.round(t2x(t, w)) + .5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-  const colors = {wave: css("--wave"), bus: css("--bus"), x: css("--x"), z: css("--z"), text: css("--text"), ok: css("--ok"), bad: css("--bad"), muted: css("--muted"), accent2: css("--accent2"), sel: css("--sel"), warn: css("--warn")};
+  const colors = {wave: css("--wave"), bus: css("--bus"), x: css("--x"), z: css("--z"), text: css("--text"), ok: css("--ok"), bad: css("--bad"), muted: css("--muted"), accent2: css("--accent2"), sel: css("--sel"), warn: css("--warn"), cursor: css("--cursor")};
   g.font = "11px " + css("--mono");
   S.rows.forEach((r, i) => {
     const y = i * RH;
@@ -274,7 +275,9 @@ function drawTxn(g, w, y, r, c) {
     const [t0, t1, label] = items[i]; if (t0 > S.t1) break;
     const xa = Math.max(0, t2x(t0, w)), xb = Math.min(w, t2x(t1, w));
     g.fillStyle = i % 2 ? c.accent2 : c.bus; g.globalAlpha = .18; g.fillRect(xa, top, Math.max(1, xb - xa), bot - top); g.globalAlpha = 1;
-    g.strokeStyle = i % 2 ? c.accent2 : c.bus; g.strokeRect(xa + .5, top + .5, Math.max(1, xb - xa - 1), bot - top - 1);
+    const picked = S.txnSel && S.txnSel.s === r.s && S.txnSel.i === i;
+    g.strokeStyle = picked ? c.cursor : i % 2 ? c.accent2 : c.bus; g.lineWidth = picked ? 2.5 : 1;
+    g.strokeRect(xa + .5, top + .5, Math.max(1, xb - xa - 1), bot - top - 1); g.lineWidth = 1;
     if (xb - xa > 24) { g.fillStyle = c.text; let t2 = String(label); const room = xb - xa - 6; while (t2.length > 1 && g.measureText(t2).width > room) t2 = t2.slice(0, -2) + "…"; if (g.measureText(t2).width <= room) g.fillText(t2, xa + 3, bot - 4); }
   }
 }
@@ -296,6 +299,12 @@ wave.addEventListener("click", e => {
   const rect = wave.getBoundingClientRect(); const t = x2t(e.clientX - rect.left, rect.width);
   const i = Math.floor((e.clientY - rect.top) / RH);
   if (i >= 0 && i < S.rows.length) { S.sel = i; const r = S.rows[i]; if (r.type === "sig") S.net = r.name; }
+  // a transaction lane: select the transaction under the mouse (cursor to its start)
+  const lane = S.rows[i];
+  if (lane && lane.type === "txn") {
+    const tol = (S.t1 - S.t0) / rect.width * 4, hit = txnAt(D.txn[lane.s], t, tol);
+    if (hit.length) { showStream(lane.s); selectTxn(lane.s, hit[hit.length - 1], true); return; }
+  }
   // snap to a nearby change of the clicked signal
   let tt = t; const r = S.rows[i];
   if (r && r.type === "sig") { const s = sigData(r.name), px = (S.t1 - S.t0) / rect.width * 5; const k = bsr(s.t, t); for (const j of [k, k + 1]) if (j >= 0 && j < s.t.length && Math.abs(s.t[j] - t) < px) tt = s.t[j]; }
@@ -762,9 +771,57 @@ function renderCov() {
 }
 
 // ---------------------------------------------------------------- UVM
+function tLink(t) { return t === null || t === undefined ? `<span class="muted">-</span>` : timeLink(t); }
+function bindTimes(el) { $$(".tl[data-t]", el).forEach(b => b.onclick = e => { e.stopPropagation(); setCursor(+b.dataset.t, true); pushHist(); redraw(); }); }
+function srcLink(src, label) { return src ? locLink(src[0], src[1], "", label) : esc(label); }
+function zoomTo(a, b) { const span = Math.max(b - a, 1); S.t0 = Math.max(0, a - span * .1); S.t1 = S.t0 + span * 1.2; }
+const PORTCATS = ["port", "export", "imp", "portcomp"];
+// The simulator's own capture (verilator --uvm-debug): factory, topology, sequences, arbitration, locks, phases
+function renderUvmDbg(box) {
+  const X = D.uvmdbg, s = X.summary, f = X.factory, T = X.topology;
+  const sev = Object.entries(s.messages).map(([k, v]) => `<span class="pill ${/ERROR|FATAL/.test(k) && v ? "bad" : ""}">${k.replace("UVM_", "")} ${v}</span>`).join(" ");
+  let h = `<div class="muted">Captured in the simulator (--uvm-debug) &middot; ${esc(s.uvm || "")}${s.complete ? "" : ` &middot; <span class="bad">the run stopped before post_run_test: no final tables</span>`}</div>
+    <div>${sev} <span class="pill">${s.components} components</span> <span class="pill">${s.sequences} sequences</span> <span class="pill">${s.items} items</span> <span class="pill ${s.conflicts ? "bad" : "ok"}">${s.conflicts} factory findings</span></div>`;
+  if (f.conflicts.length) h += `<h4>Factory findings</h4>` + f.conflicts.map(c => `<div class="card"><b class="${["late", "loop", "shadowed", "unused"].includes(c.what) ? "bad" : "warn"}">${esc(c.what)}</b> ${esc(c.detail)}</div>`).join("");
+  h += `<h4>Overrides (${f.overrides.length})</h4><table class="grid"><tr><th>set at</th><th>override</th><th>outcome</th><th class="num">used</th></tr>` +
+    f.overrides.map(o => `<tr><td>${tLink(o.t)}</td><td class="mono">${esc(o.orig)} &rarr; ${srcLink(o.src, o.ovrd)}${o.kind === "inst" ? ` <span class="muted">@ ${esc(o.path)}</span>` : ""}${o.late ? ` <b class="bad" title="${esc(o.orig)} was first created at ${esc(o.late.path)}, before this override">late</b>` : ""}</td><td class="${o.outcome === "added" ? "" : "warn"}">${esc(o.outcome)}</td><td class="num">${o.used ?? ""}</td></tr>`).join("") + `</table>`;
+  h += `<h4>Creations: what was asked for, what was made</h4><input id="fcq" placeholder="filter type or path" size="24"><table class="grid" id="fctab"><tr><th>requested</th><th class="num">n</th><th>made (override chain)</th></tr>` +
+    f.creates.map((g, k) => `<tr class="click fc" data-k="${k}"><td class="mono">${esc(g.req)}</td><td class="num">${g.count}</td><td class="mono">${Object.entries(g.results).map(([r, n]) => esc(r) + (n !== g.count ? ` &times;${n}` : "")).join(", ")}${g.chains.length ? `<div class="muted">${g.chains.map(esc).join("<br>")}</div>` : ""}<div class="muted fcp" style="display:none">${g.paths.map(esc).join("<br>")}</div></td></tr>`).join("") + `</table>`;
+  const comp = p => {
+    const n = T.nodes[p]; if (!n) return "";
+    const kids = n.children.filter(c => T.nodes[c] && !PORTCATS.includes(T.nodes[c].cat));
+    const ports = n.children.filter(c => T.nodes[c] && PORTCATS.includes(T.nodes[c].cat) && ((T.nodes[c].conn || []).length || T.nodes[c].counts));
+    const cnt = n.counts ? Object.entries(n.counts).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(", ") : "";
+    const extra = [n.arb ? n.arb.replace("UVM_SEQ_ARB_", "").toLowerCase() : "", n.active ? n.active.replace("UVM_", "").toLowerCase() : ""].filter(Boolean).join(", ");
+    return `<li><span class="n" data-p="${esc(p)}" title="${esc(cnt)}">${esc(n.name)}</span> <span class="muted">${srcLink(n.src, n.type)} &middot; ${esc(n.cat)}${extra ? " &middot; " + esc(extra) : ""}${cnt ? " &middot; " + esc(cnt) : ""}</span>` +
+      (ports.length ? `<div class="mono muted" style="padding-left:14px">${ports.map(q => { const pn = T.nodes[q]; return `${esc(pn.name)} <i>${esc(pn.cat)}</i>${(pn.conn || []).length ? " &rarr; " + pn.conn.map(esc).join(", ") : ""}${pn.counts && pn.counts.writes ? ` (${pn.counts.writes} writes)` : ""}`; }).join("<br>")}</div>` : "") +
+      (kids.length ? `<ul>${kids.map(comp).join("")}</ul>` : "") + `</li>`;
+  };
+  if (T.roots.length) h += `<h4>Topology (end of elaboration)</h4><div class="tree"><ul>${T.roots.map(comp).join("")}</ul></div>`;
+  const seq = k => { const q = X.seqs[k]; return `<li><span class="n sq" data-k="${k}">${esc(leaf(q.name))}</span> <span class="muted">${srcLink(q.src, q.type)} &middot; prio ${q.prio} &middot; ${fmtTime(q.start)}..${q.end === null ? "running" : fmtTime(q.end)} &middot; ${q.items} items</span>${q.children.length ? `<ul>${q.children.map(seq).join("")}</ul>` : ""}</li>`; };
+  if (X.seqs.length) h += `<h4>Sequences (${X.seqs.length})</h4><div class="tree"><ul>${X.seqs.map((q, k) => q.parent === null ? seq(k) : "").join("")}</ul></div>`;
+  X.arb.forEach(a => {
+    const sel = a.selects.filter(r => r.wait.length > 1);
+    h += `<h4>Arbitration ${esc(a.sqr)}</h4><div class="muted">${esc((a.mode || "").replace("UVM_SEQ_ARB_", "").toLowerCase())}: ${a.requests} requests, ${a.grants} grants, up to ${a.max_waiting} waiting at once, longest wait for a grant ${fmtTime(a.wait_max)}</div>` +
+      (sel.length ? `<table class="grid"><tr><th>time</th><th>chosen</th><th>competing (priority)</th></tr>` + sel.map(r => `<tr><td>${tLink(r.t)}</td><td class="mono">${esc(leaf(r.seq))}</td><td class="mono">${r.wait.map(w => `<span class="${w[3] ? "muted" : ""}" title="${w[3] ? "blocked by another sequence's lock" : ""}">${esc(leaf(w[0]))} (${w[1]}${w[2] ? ", lock" : ""}${w[3] ? ", blocked" : ""})</span>`).join(", ")}</td></tr>`).join("") + `</table>` : "");
+  });
+  if (X.locks.length) h += `<h4>Locks and grabs</h4><table class="grid"><tr><th>sequence</th><th></th><th>requested</th><th>granted</th><th>released</th></tr>` +
+    X.locks.map(x => `<tr><td class="mono" title="${esc(x.sqr)}">${esc(leaf(x.seq))}</td><td>${esc(x.kind)}</td><td>${tLink(x.request)}</td><td>${tLink(x.granted)}</td><td>${tLink(x.released)}${x.how === "release_at_end" ? ` <span class="warn" title="still held when the sequence ended">at end</span>` : ""}</td></tr>`).join("") + `</table>`;
+  const ph = X.phases.filter(p => p.start !== null);
+  if (ph.length) h += `<h4>Phases</h4><table class="grid"><tr><th>phase</th><th>start</th><th>end</th></tr>` + ph.map(p => `<tr><td>${esc(p.phase)} <span class="muted">${esc(p.domain)}</span></td><td>${tLink(p.start)}</td><td>${tLink(p.end)}</td></tr>`).join("") + `</table>`;
+  if (X.objections.length) h += `<h4>Objections</h4><table class="grid"><tr><th>component</th><th class="num">raised</th><th class="num">dropped</th><th>first</th><th>last</th></tr>` +
+    X.objections.map(o => `<tr><td class="mono" title="${esc(o.objection)}">${esc(o.comp || "(top)")}</td><td class="num">${o.raised}</td><td class="num">${o.dropped}</td><td>${tLink(o.first)}</td><td>${tLink(o.last)}</td></tr>`).join("") + `</table>`;
+  box.innerHTML = h;
+  bindTimes(box); bindChips(box);
+  $$(".fc", box).forEach(r => r.onclick = () => { const p = $(".fcp", r); p.style.display = p.style.display === "none" ? "" : "none"; });
+  $("#fcq").oninput = e => { const q = e.target.value.toLowerCase(); $$(".fc", box).forEach(r => r.style.display = r.textContent.toLowerCase().includes(q) ? "" : "none"); };
+  $$(".tree .n[data-p]", box).forEach(el => el.onclick = () => { S.logFilter = el.dataset.p; showTab("#btabs", "log"); });
+  $$(".sq", box).forEach(el => el.onclick = () => { const q = X.seqs[+el.dataset.k]; zoomTo(q.start, q.end ?? D.meta.end); setCursor(q.start, true); pushHist(); redraw(); });
+}
 function renderUvm() {
   const box = $("#tab-uvm"), U = D.uvm;
-  if (!U) { box.innerHTML = `<div class="muted">No UVM data. Pass the UVM run's log (--log) and testbench sources (--uvm-src).</div>`; return; }
+  if (D.uvmdbg) { renderUvmDbg(box); return; }
+  if (!U) { box.innerHTML = `<div class="muted">No UVM data. Build with verilator --uvm-debug and pass its capture (--uvm-debug FILE), or pass the UVM run's log (--log) and testbench sources (--uvm-src).</div>`; return; }
   const sum = Object.entries(U.summary).map(([k, v]) => `<span class="pill ${/ERROR|FATAL/.test(k) && v ? "bad" : ""}">${k.replace("UVM_", "")} ${v}</span>`).join(" ");
   const node = n => { const st = U.components[n.path]; return `<li><span class="n" data-p="${esc(n.path)}" title="${esc(n.type)}">${esc(n.name)} <span class="muted">${esc(n.type)}</span>${st ? ` <span class="pill">${st.info + st.warning + st.error + st.fatal} msg</span>` : ""}</span>${n.children.length ? `<ul>${n.children.map(node).join("")}</ul>` : ""}</li>`; };
   let h = `<div>test <b>${esc(U.test || "?")}</b> ${sum}</div>`;
@@ -782,17 +839,96 @@ function renderUvm() {
 function renderTxn() {
   const box = $("#tab-txn");
   if (!D.txn.length) { box.innerHTML = `<div class="muted">No streams. State registers of enum type get one automatically; add others with --txn NAME=SIG,SIG...</div>`; return; }
-  box.innerHTML = `<div class="muted">Click a stream: it goes to the waveform as a lane and its transactions are listed.</div>` +
-    D.txn.map((s, k) => `<div class="card click tstream" data-s="${k}" style="cursor:pointer"><b>${esc(s.name)}</b> <span class="muted">${s.items.length} transactions${s.signals.length ? " &middot; " + esc(s.signals.map(leaf).join(", ")) : ""}</span></div>`).join("") + `<div id="txnlist"></div>`;
+  box.innerHTML = `<div class="muted">Click a stream: it goes to the waveform as a lane and its transactions are listed. Click a transaction (here or on its lane) to put the cursor at its start with the whole transaction in view; signal streams also show their signals and where the value came from (Drivers, Why).</div>` +
+    D.txn.map((s, k) => `<div class="card click tstream" data-s="${k}" style="cursor:pointer"><b>${esc(s.name)}</b> <span class="muted">${s.items.length} transactions${s.signals.length ? " &middot; " + esc(s.signals.map(leaf).join(", ")) : ""}</span></div>`).join("") + `<div id="txnat"></div><div id="txndet"></div><div id="txnlist"></div>`;
   $$(".tstream", box).forEach(el => el.onclick = () => { const k = +el.dataset.s; if (!S.rows.some(r => r.type === "txn" && r.s === k)) { S.rows.unshift({type: "txn", s: k}); saveRows(); } showStream(k); redraw(); });
+  markTxnRows();
 }
 function showStream(k) {
   const s = D.txn[k]; const list = s.items.slice(0, 2000);
-  showTab("#ltabs", "txn");
+  showTab("#ltabs", "txn"); S.txnShown = k;
   $("#txnlist").innerHTML = `<h4>${esc(s.name)}</h4><input id="txnq" placeholder="filter"><table class="grid"><tr><th>start</th><th class="num">length</th><th>transaction</th></tr>` +
-    list.map((it, i) => `<tr class="click titem" data-t="${it[0]}"><td>${fmtTime(it[0])}</td><td class="num">${fmtTime(it[1] - it[0])}</td><td class="mono" title="${esc(JSON.stringify(it[3]))}">${esc(it[2])}</td></tr>`).join("") + `</table>`;
-  $$("#txnlist .titem").forEach(r => r.onclick = () => { setCursor(+r.dataset.t, true); pushHist(); redraw(); });
+    list.map((it, i) => `<tr class="click titem" data-i="${i}"><td>${fmtTime(it[0])}</td><td class="num">${fmtTime(it[1] - it[0])}</td><td class="mono" title="${esc(JSON.stringify(it[3]))}">${esc(it[2])}</td></tr>`).join("") + `</table>`;
+  $$("#txnlist .titem").forEach(r => r.onclick = () => selectTxn(k, +r.dataset.i));
   $("#txnq").oninput = e => { const q = e.target.value.toLowerCase(); $$("#txnlist .titem").forEach(r => r.style.display = r.textContent.toLowerCase().includes(q) ? "" : "none"); };
+  markTxnRows();
+}
+// transactions of a stream in flight at time t (items are sorted by start)
+function txnAt(st, t, tol) {
+  tol = tol || 0; const a = st._t0 || (st._t0 = st.items.map(x => x[0]));
+  const k = bsr(a, t + tol), out = [];
+  // in flight: started at or before t and not yet ended (an item ending at t has handed over);
+  // zero-length transactions (analysis writes) at t
+  for (let j = k; j >= 0 && j > k - 6; j--) { const [a0, a1] = st.items[j]; if (a1 + tol > t || (a0 === a1 && Math.abs(a0 - t) <= tol)) out.push(j); }
+  return out.reverse();
+}
+// Transaction -> waveform and source: cursor at the start, the transaction in view, its signals
+// shown and selected (Drivers/Why follow), its details with class and message source links
+function selectTxn(k, i, fromWave) {
+  const st = D.txn[k], it = st.items[i]; if (!it) return;
+  S.txnSel = {s: k, i};
+  if (!S.rows.some(r => r.type === "txn" && r.s === k)) { S.rows.unshift({type: "txn", s: k}); saveRows(); }
+  const span = it[1] - it[0], vis = S.t1 - S.t0;
+  if (!fromWave && span > 0 && (it[0] < S.t0 || it[1] > S.t1 || span < vis / 60)) zoomTo(it[0], it[1]);
+  if (st.kind === "signals") { st.signals.forEach(n => { if (D.sigs[n]) addSignal(n, {select: false}); }); if (st.signals.length && D.sigs[st.signals[0]]) selectNet(st.signals[0], true); }
+  setCursor(it[0], true); pushHist();
+  showTxnDetail(k, i); markTxnRows(); redraw();
+}
+function showTxnDetail(k, i) {
+  const el = $("#txndet"); if (!el) return;
+  const st = D.txn[k], it = st.items[i], a = it[3] || {}, rows = [];
+  const fname = src => src && D.files[src[0]] ? `${D.files[src[0]].name}:${src[1]}` : "";
+  rows.push(["stream", esc(st.name)], ["time", `${timeLink(it[0])} .. ${timeLink(it[1])} <span class="muted">(${fmtTime(it[1] - it[0])})</span>`]);
+  for (const [key, v] of Object.entries(a)) {
+    if (v === null || v === undefined || v === "" || ["msgs", "src", "seqsrc"].includes(key)) continue;
+    if (["request", "grant", "send", "done", "released"].includes(key)) rows.push([key, timeLink(v)]);
+    else rows.push([esc(key), `<span class="mono">${esc(typeof v === "object" ? JSON.stringify(v) : v)}</span>`]);
+  }
+  if (a.src) rows.push(["class source", srcLink(a.src, fname(a.src))]);
+  if (a.seqsrc) rows.push(["sequence source", srcLink(a.seqsrc, fname(a.seqsrc))]);
+  if (st.kind === "signals") rows.push(["signals", st.signals.map(n => chip(n, "", it[0])).join(" ")]);
+  let h = `<h4>Selected transaction</h4><div class="kv">${rows.map(([x, y]) => `<span class="muted">${x}</span><span>${y}</span>`).join("")}</div>`;
+  if (a.msgs && a.msgs.length) h += `<h4>Driver messages while in flight</h4>` + a.msgs.map(m => `<div>${timeLink(m[0])} ${m[4] ? locLink(m[4], m[2], "", `${m[1].split(/[\\/]/).pop()}:${m[2]}`) : `<span class="mono">${esc(m[1])}:${m[2]}</span>`} <span class="mono">${esc(m[3])}</span></div>`).join("");
+  if (st.kind === "signals" && st.signals.length) h += `<div class="muted">The Drivers and Why tabs show where ${esc(leaf(st.signals[0]))} got this value.</div>`;
+  el.innerHTML = h; bindTimes(el); bindChips(el);
+}
+// Waveform -> transaction: the cursor marks the transactions in flight
+function markTxnRows() {
+  const k = S.txnShown;
+  if (k !== undefined && $("#txnlist")) {
+    const act = new Set(txnAt(D.txn[k], S.cursor));
+    $$("#txnlist .titem").forEach(r => { const i = +r.dataset.i; r.classList.toggle("at", act.has(i)); r.classList.toggle("sel", !!S.txnSel && S.txnSel.s === k && S.txnSel.i === i); });
+  }
+  const el = $("#txnat"); if (!el || !D.txn.length) return;
+  const hits = []; D.txn.forEach((st, s) => txnAt(st, S.cursor).forEach(i => hits.push([s, i])));
+  el.innerHTML = `<h4>In flight at the cursor (${fmtTime(S.cursor)})</h4>` + (hits.length ? hits.slice(0, 40).map(([s, i]) => `<div class="tat" data-s="${s}" data-i="${i}" style="cursor:pointer"><span class="muted">${esc(D.txn[s].name)}</span> <span class="mono">${esc(D.txn[s].items[i][2])}</span></div>`).join("") : `<div class="muted">none</div>`);
+  $$(".tat", el).forEach(d => d.onclick = () => { showStream(+d.dataset.s); selectTxn(+d.dataset.s, +d.dataset.i); });
+}
+
+// ---------------------------------------------------------------- UVM resource database
+function renderRes() {
+  const box = $("#tab-res"), X = D.uvmdbg;
+  if (!box) return;
+  if (!X) { box.innerHTML = `<div class="muted">No resource data. Build the simulation with verilator --uvm-debug and pass the capture with --uvm-debug FILE.</div>`; return; }
+  const fields = [...new Set([...X.config.map(r => r.field), ...X.pool.map(r => r.name), ...X.lookups.map(r => r.name)])].filter(Boolean).sort();
+  const val = r => r.ok ? `${esc(r.val)} <span class="muted">(${esc(r.type)} from ${esc(r.rscope)}, precedence ${r.prec})</span>` : `<span class="bad">not found</span>`;
+  box.innerHTML = `<div class="srcbar" style="padding:4px 0"><input id="resq" placeholder="filter field, scope, value" size="20"><select id="resf"><option value="">Trace a field...</option>${fields.map(x => `<option>${esc(x)}</option>`).join("")}</select><label><input type="checkbox" id="resmiss" checked> failed gets</label></div><div id="restrace"></div>
+  <h4>Config DB (${X.config.length})</h4><table class="grid"><tr><th>time</th><th>op</th><th>by</th><th>field @ scope</th><th>value</th></tr>${X.config.map(r => `<tr class="click rrow${r.ok ? "" : " miss"}" data-t="${r.t}" data-f="${esc(r.field)}"><td>${fmtTime(r.t)}</td><td>${r.op}</td><td class="mono">${esc(r.cntxt || "(null)")}</td><td class="mono">${esc(r.field)} <span class="muted">@ ${esc(r.scope)}</span></td><td class="mono">${val(r)}</td></tr>`).join("")}</table>
+  <h4>Resource DB (${X.pool.length})</h4><table class="grid"><tr><th>name</th><th>scope</th><th>value</th><th>accessed by (reads/writes)</th></tr>${X.pool.map(r => `<tr class="click rrow" data-f="${esc(r.name)}"><td class="mono">${esc(r.name || "(anonymous)")}</td><td class="mono">${esc(r.scope)}</td><td class="mono">${esc(r.val)} <span class="muted">${esc(r.type)}, precedence ${r.prec}${r.ro ? ", read-only" : ""}</span></td><td class="mono">${r.access.map(a => `${esc(a.who || "(null)")} <span class="muted">${a.r}/${a.w}</span>`).join("<br>")}</td></tr>`).join("")}</table>
+  <h4>Lookups (${X.lookups.length})</h4><table class="grid"><tr><th>time</th><th>name</th><th>scope</th><th>result</th></tr>${X.lookups.map(r => `<tr class="click rrow${r.ok ? "" : " miss"}" data-t="${r.t}" data-f="${esc(r.name)}"><td>${fmtTime(r.t)}</td><td class="mono">${esc(r.name)}</td><td class="mono">${esc(r.scope)}</td><td>${r.ok ? `found <span class="muted">${esc(r.type || "")}, set for ${esc(r.rscope || "")}</span>` : `<span class="bad">not found</span>`}</td></tr>`).join("")}</table>`;
+  const apply = () => { const q = $("#resq").value.toLowerCase(), miss = $("#resmiss").checked; $$(".rrow", box).forEach(r => r.style.display = (miss || !r.classList.contains("miss")) && r.textContent.toLowerCase().includes(q) ? "" : "none"); };
+  $("#resq").oninput = apply; $("#resmiss").onchange = apply;
+  // lookup trace: every set, get and lookup of one field, in time order, with the resource it resolved to
+  const trace = name => {
+    const ev = [...X.config.filter(r => r.field === name).map(r => [r.t, r.op === "set" ? `<b>set</b> by ${esc(r.cntxt || "(null)")} for scope ${esc(r.scope)}: ${val(r)}` : `<b>get</b> by ${esc(r.cntxt || "(null)")} @ ${esc(r.scope)}: ${val(r)}${r.n > 1 ? ` <span class="muted">(${r.n} candidates)</span>` : ""}`]),
+      ...X.lookups.filter(r => r.name === name).map(r => [r.t, `<b>lookup</b> in ${esc(r.scope)}: ${r.ok ? `found, set for ${esc(r.rscope)}` : `<span class="bad">not found</span>`}`])].sort((a, b) => a[0] - b[0]);
+    const pool = X.pool.filter(r => r.name === name);
+    $("#restrace").innerHTML = `<h4>Trace of ${esc(name)}</h4>` + ev.map(([t, x]) => `<div>${timeLink(t)} <span class="mono">${x}</span></div>`).join("") +
+      pool.map(r => `<div class="card mono">final: ${esc(r.val)} <span class="muted">@ ${esc(r.scope)}; ${r.access.map(a => `${esc(a.who || "(null)")}: ${a.r} read${a.r === 1 ? "" : "s"}, ${a.w} write${a.w === 1 ? "" : "s"}`).join("; ")}</span></div>`).join("");
+    bindTimes($("#restrace"));
+  };
+  $("#resf").onchange = e => e.target.value ? trace(e.target.value) : ($("#restrace").innerHTML = "");
+  $$(".rrow", box).forEach(r => r.onclick = () => { $("#resf").value = r.dataset.f; trace(r.dataset.f); if (r.dataset.t !== undefined) { setCursor(+r.dataset.t, true); pushHist(); redraw(); } });
 }
 
 // ---------------------------------------------------------------- log
@@ -800,14 +936,23 @@ function renderLog() {
   const box = $("#tab-log");
   const rows = [];
   (D.simlog || []).forEach(m => rows.push({t: m.time, sev: m.severity, ctx: m.scope, id: "", msg: m.message, file: m.file, line: m.line}));
-  if (D.uvm) D.uvm.messages.forEach(m => rows.push({t: m.time, sev: m.severity, ctx: m.context, id: m.id, msg: m.message, file: m.file, line: m.line}));
+  if (D.uvmdbg) D.uvmdbg.msgs.forEach(m => rows.push({t: m[0], sev: m[1].replace("UVM_", "").toLowerCase(), ctx: m[3], id: m[2], msg: m[6], file: m[4].split(/[\\/]/).pop(), line: m[5], fid: m[7]}));
+  else if (D.uvm) D.uvm.messages.forEach(m => rows.push({t: m.time, sev: m.severity, ctx: m.context, id: m.id, msg: m.message, file: m.file, line: m.line}));
   rows.sort((a, b) => a.t - b.t);
+  // file:line is a link when that source is embedded in the page
+  const embedded = new Set(Object.values(D.files || {}).map(f => f.name));
+  const srcCell = r => !r.file ? "" : r.fid || embedded.has(r.file) ? `<span class="loc">${esc(r.file)}:${r.line}</span>` : `${esc(r.file)}:${r.line}`;
   box.innerHTML = `<div class="srcbar"><input id="logq" placeholder="filter text, id or component" value="${esc(S.logFilter || "")}" size="34"> ${["info", "warning", "error", "fatal"].map(s => `<label><input type="checkbox" class="sevf" value="${s}" checked> ${s}</label>`).join(" ")}<span class="muted">${rows.length} messages; click one to put the cursor there</span></div>
   <table class="grid" style="padding:0 8px"><tr><th>time</th><th>severity</th><th>source</th><th>component</th><th>id</th><th>message</th></tr>` +
-    rows.map(r => `<tr class="click lrow" data-t="${r.t}" data-s="${r.sev}" data-f="${esc(r.file)}" data-l="${r.line}"><td>${fmtTime(r.t)}</td><td class="${r.sev === "error" || r.sev === "fatal" ? "bad" : r.sev === "warning" ? "warn" : ""}">${r.sev}</td><td class="mono">${esc(r.file)}:${r.line}</td><td class="mono">${esc(r.ctx)}</td><td>${esc(r.id)}</td><td class="mono">${esc(r.msg)}</td></tr>`).join("") + `</table>`;
+    rows.map(r => `<tr class="click lrow" data-t="${r.t}" data-s="${r.sev}" data-f="${esc(r.file || "")}" data-fid="${esc(r.fid || "")}" data-l="${r.line}"><td>${fmtTime(r.t)}</td><td class="${r.sev === "error" || r.sev === "fatal" ? "bad" : r.sev === "warning" ? "warn" : ""}">${r.sev}</td><td class="mono">${srcCell(r)}</td><td class="mono">${esc(r.ctx)}</td><td>${esc(r.id)}</td><td class="mono">${esc(r.msg)}</td></tr>`).join("") + `</table>`;
   const apply = () => { const q = $("#logq").value.toLowerCase(); const sev = new Set($$(".sevf", box).filter(c => c.checked).map(c => c.value)); $$(".lrow", box).forEach(r => r.style.display = sev.has(r.dataset.s) && r.textContent.toLowerCase().includes(q) ? "" : "none"); };
   $("#logq").oninput = apply; $$(".sevf", box).forEach(c => c.onchange = apply); apply();
-  $$(".lrow", box).forEach(r => r.onclick = () => { setCursor(+r.dataset.t, true); pushHist(); redraw(); const fid = Object.keys(D.files).find(f => D.files[f].name === r.dataset.f); if (fid) { S.fileLine = +r.dataset.l; } });
+  // a message: click puts the cursor at its time; double-click (or its file:line) opens its source line
+  const msgSrc = r => { const fid = r.dataset.fid || (r.dataset.f && Object.keys(D.files).find(f => D.files[f].name === r.dataset.f)); if (fid && D.files[fid]) openSource(fid, +r.dataset.l); else toast(r.dataset.f ? "source not embedded: " + r.dataset.f : "no source location"); };
+  $$(".lrow", box).forEach(r => {
+    r.onclick = e => { setCursor(+r.dataset.t, true); pushHist(); redraw(); if (e.target.closest(".loc")) msgSrc(r); };
+    r.ondblclick = () => msgSrc(r);
+  });
 }
 
 // ---------------------------------------------------------------- time travel
@@ -839,13 +984,13 @@ function renderTT() {
   if (saved && saved.length) S.rows = loadRows(saved);
   else {
     // a first view: the state registers with their streams, and the top instance's ports
-    D.txn.forEach((s, k) => { if (s.kind === "signals") S.rows.push({type: "txn", s: k}); });
+    D.txn.forEach((s, k) => { if (s.kind === "signals" || (/^uvm-(items|seq|lock|phase)$/.test(s.kind) && S.rows.length < 16)) S.rows.push({type: "txn", s: k}); });
     const regs = Object.keys(D.causes).filter(n => D.nets[n] && D.nets[n][0].some(id => D.drv[id][0] === "always_ff")).slice(0, 6);
     if (regs.length) { addComment("-- registers"); regs.forEach(n => S.rows.push({type: "sig", name: n, radix: "auto"})); }
   }
   const roots = D.insts.filter(i => !i.parent);
   S.ctxInst = (D.insts.find(i => i.path.split(".").length === 3) || roots[0] || {}).path;
-  renderBookmarks(); renderHier(); renderAsserts(); renderCov(); renderUvm(); renderTxn(); renderSource(); renderDrivers(); renderWhy();
+  renderBookmarks(); renderHier(); renderAsserts(); renderCov(); renderUvm(); renderRes(); renderTxn(); renderSource(); renderDrivers(); renderWhy();
   const first = S.rows.find(r => r.type === "sig"); if (first) { S.net = first.name; S.sel = S.rows.indexOf(first); renderDrivers(); renderWhy(); }
   setCursor(0, true); pushHist(); redraw();
 })();

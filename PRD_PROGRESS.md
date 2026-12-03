@@ -21,10 +21,10 @@ date above.
 
 | Area | Requirements | Met | Partial | Not started |
 |---|---|---|---|---|
-| Simulator (OVS) | 18 | 4 | 4 | 10 |
-| Debugger (ODS) | 22 | 10 | 10 | 2 |
-| Unified verification database | 1 | 0 | 0 | 1 |
-| **Total** | **41** | **14** | **14** | **13** |
+| Simulator (OVS) | 18 | 7 | 4 | 7 |
+| Debugger (ODS) | 22 | 14 | 8 | 0 |
+| Unified verification database | 1 | 1 | 0 | 0 |
+| **Total** | **41** | **22** | **12** | **7** |
 
 What exists comes from upstream Verilator and GTKWave, plus our own work:
 - **Assertion fixes:** four in Verilator's assertion engine, all pushed to
@@ -61,6 +61,15 @@ What exists comes from upstream Verilator and GTKWave, plus our own work:
   It also fixes three GTKWave bugs (Tcl callbacks lost under Tcl 8.6.17, the
   `-R` script timer, the tree double-click order). Checked on a virtual
   display: 23 of 23 GUI checks.
+- **UVM debug in the simulator** (2026-12-03, branch `ovs-uvm-debug` of the
+  Verilator worktree `~/vl-ovs`, not pushed): `verilator --uvm-debug` builds
+  an instrumented UVM 2020.3.2 that records factory overrides, conflicts and
+  replacement chains, the component tree and its runtime state, sequence
+  trees with items, arbitration and locks, and every config/resource database
+  access, into `ovs_uvm_debug.jsonl`. ODS shows it (factory, topology,
+  sequences, arbitration, Resources tab, transaction lanes linked to source)
+  and `ods.py db` stores it, with the rest of a run, in one indexed SQLite
+  database (the unified verification database).
 
 The system's `/usr/bin/gtkwave` is unchanged; ODS drives it, and the patched
 build, through their Tcl interface.
@@ -74,9 +83,9 @@ build, through their Tcl interface.
 | OVS-FR-003 | Event scheduler | Partial | `--timing` handles delays, events and fork/join, and our flows use it; not a full event-driven kernel |
 | OVS-FR-004 | Cycle-accurate mode | Met | Verilator's native compiled mode (`--no-timing`), a build option; not benchmarked here |
 | OVS-UVM-001 | UVM 1.2, 2017, 2020 | Partial | UVM 2020.3.2 runs our two UVM testbenches (traffic controller, bus) without DPI, and the traffic controller testbench also with DPI (`--vpi` and the bundled `uvm_dpi.cc`; 0 UVM warnings, 2026-12-02). 2017-1.0 and 2020-3.1 compile and run without DPI. UVM 1.2 not tried |
-| OVS-UVM-002 | Factory debug | Not started | Only UVM's own text printouts |
-| OVS-UVM-003 | Topology database | Not started | Only UVM's own text printouts |
-| OVS-UVM-004 | Sequence tracking | Not started | |
+| OVS-UVM-002 | Factory debug | Met (2026-12-03) | `verilator --uvm-debug` (branch `ovs-uvm-debug`, not pushed) builds an instrumented UVM 2020.3.2 that writes `ovs_uvm_debug.jsonl` during the run. **Override detection:** every override call with its outcome (added, replaced, kept, duplicate, identical) and the final override tables with how often each was used. **Conflict detection:** kept, replaced, identical, duplicate, late (made after objects of the type were already created), shadowed, unused, chain and loop findings, also printed as `[OVS] factory ...` lines. **Replacement tracing:** every creation records what was asked for, by type or name, the whole override chain that applied, in order (`pkt -> big_pkt -> huge_pkt`, `pkt_seq -> pkt_seq_slow @*.top.b`), and what was made. Test `t_uvm_ovs_debug` passes, and `t_uvm_hello_all_v2020_3_2_nodpi` still passes without the option. Only the UVM 2020.3.2 package is instrumented |
+| OVS-UVM-003 | Topology database | Met (2026-12-03) | Same capture. **Component hierarchy** at end of elaboration: every component with its type, category (test, env, agent, sequencer, driver, monitor, scoreboard, port...), parent, ports and what each port connects to. **Runtime state:** phase state changes per domain, every objection raise and drop with counts, and per-component counters at the end (items, config misses, messages). Stored in the unified database as tables (`uvm_components`, `uvm_connections`, `uvm_phases`) |
+| OVS-UVM-004 | Sequence tracking | Met (2026-12-03) | Same capture. **Sequence trees:** every sequence start and end with its parent, sequencer and priority, and every item's request, grant, send and done. **Arbitration:** each request, grant and arbitration decision with the arbitration mode and the waiting queue (priority, lock, blocked). **Locks:** lock and grab requests, grants and releases (also at sequence end). The test checks a four-child tree, 10 items, a decision with competing requests, and a lock and a grab |
 | OVS-SVA-001 | SystemVerilog assertions | Partial (in progress) | Immediate and concurrent assertions work, including our 2 goto fixes, every attempt's own pass action on a failing edge (`6f35f78`), and an `or` of fixed-length or bounded sequences that fails when every operand fails, with one action per attempt under `not` (`778ead6`). Open: an `or` with an unbounded operand (such as a goto) or inside a longer sequence never fails; ranged goto `b[->m:n]` never fails; abort counts approximate; a pass action without `else` reports no failure (decision pending). Unsupported: `nexttime`, `eventually [m:n]`, `strong`, multiclock properties, `expect` |
 | OVS-SVA-002 | Assertion database | Not started | Failures are only in the simulation log |
 | OVS-COV-001 | Code coverage: statement, branch, toggle, FSM | Met | Line, branch, toggle and expression coverage work and are wired into the traffic controller flow (`make coverage`; UVM library excluded via `coverage.vlt`). FSM state and arc coverage work with our five FsmDetect fixes, all pushed: active-low reset (`de70449`), transitions inside `if`/`else` (`3fae042`), the same in if/else-if chain FSMs (`c39fcb1`), through the ternaries that branch coverage (part of `--coverage`) rewrites (`dca13ad`), and with holds in FSMs without an enum (`64573dd`). On the fixed traffic controller (2026-12-02): states 9 of 9, arcs 11 of 32, and every uncovered arc is a real untested transition (emergency choices, reset during operation). Limit found while testing, not investigated: an FSM whose register has an empty reset branch is detected only with branch coverage on. |
@@ -100,12 +109,12 @@ build, through their Tcl interface.
 | ODS-DRV-001 | Driver tracing | Met | `ods.py trace` and the page's Drivers tab: every assignment and port connection that writes a signal, grouped by process, with input values at the cursor. Active driver in time: `ods.py why` and the Why tab re-run the driving process with the recorded values and show the assignment that ran, its if/case decisions and the sources, step by step back through time (18,586 changes explained for the traffic run in 1.4 s). In GTKWave: double-click a signal to add it with its drivers' inputs, or `ods::drivers` / `ods::why`; in the patched GTKWave (2026-12-03), `t` gives the active driver at the marker with its source location, decisions and input values (adds and highlights the inputs; tracing again from the source window recurses), and the signal menu's Driver lists the direct drivers |
 | ODS-DRV-002 | Fan-in analysis | Met | `ods.py cone` (levels, stops at flip-flops unless asked), the page's fan-in schematic, the GTKWave drivers' inputs groups, and Driver on the patched GTKWave's signal menu |
 | ODS-DRV-003 | Fan-out analysis | Met | `ods.py cone --out`, the page's fan-out schematic and Loads list, `ods::loads` in GTKWave, and Load on the patched GTKWave's signal menu (`state_q` drives 16 signals) |
-| ODS-UVM-001 | Topology viewer | Partial | Component tree from the testbench sources' `type_id::create(..., this)` calls (base classes included) and the log's reporters, with message counts and TLM `connect()` calls: right for the traffic testbench. Static: components created conditionally or in loops are not resolved; the DPI-free UVM ignores `+UVM_*` tracing, so there is no run-time topology |
-| ODS-UVM-002 | Factory viewer | Partial | Registered classes (component, object, sequence, item) with base classes, and override calls, from the sources; not the run-time factory state |
-| ODS-UVM-003 | Sequence viewer | Partial | Sequences from the log's `sequencer@@sequence` reporters with start and end times, as a table and a waveform lane; only sequences that report something appear, and no item-level data |
-| ODS-UVM-004 | Resource database viewer | Not started | |
-| ODS-TRANS-001 | Transaction database viewer | Partial | Transaction lanes and tables from waveform signals (one per interval of constant values; enum state registers get one automatically) and from the UVM sequences. UVM's transaction recorder is not available: the DPI-free UVM ignores `+uvm_set_config_int` |
-| ODS-TRANS-002 | Transaction correlation | Not started | |
+| ODS-UVM-001 | Topology viewer | Partial | **Runtime hierarchy** (2026-12-03): with a `--uvm-debug` capture, the page's UVM tab shows the component tree the simulator built (components made conditionally or in loops included), with ports and their connections, analysis writes, runtime counters and a link to each class's source; `ods.py uvm-debug topology` prints it. Without a capture, the tree comes from the sources and the log as before. **Dynamic refresh** is missing: the page is built after the run |
+| ODS-UVM-002 | Factory viewer | Met (2026-12-03) | From the capture: findings (late, shadowed, unused overrides and the rest) as cards, the override table with outcome, use count and source link, and every requested type with what was made, how often and through which override chain, with the paths (UVM tab, `ods.py uvm-debug factory` and `trace --name TYPE_OR_PATH`). Without a capture: registered classes and override calls from the sources |
+| ODS-UVM-003 | Sequence viewer | Met (2026-12-03) | **Parent-child flow:** the sequence tree with priorities, times and item counts (click to zoom the waveform to a sequence), sequence lanes and an item lane per sequencer in the waveform. **Arbitration:** per sequencer, the mode, request and grant counts, the longest wait, and each decision with the competing requests (priority, lock, blocked); lock and grab lanes. Also `ods.py uvm-debug sequences`, `items`, `arbitration` and `locks` |
+| ODS-UVM-004 | Resource database viewer | Met (2026-12-03) | Page tab Resources: **Config DB** (every set and get with its context, scope, field, value, precedence, where a get's value came from, and failed gets), **Resource DB** (the pool at the end of the run with each resource's readers and writers), **lookup tracing** (every resource lookup, and a trace of one field: its sets, gets and lookups in time order, ending with the final value and who read or wrote it; a row click traces its field and moves the cursor). Also `ods.py uvm-debug config`, `resources` and `lookups --name FIELD` |
+| ODS-TRANS-001 | Transaction database viewer | Partial | Transaction lanes and tables from waveform signals (one per interval of constant values; enum state registers get one automatically) and, with a `--uvm-debug` capture (2026-12-03), every sequence item with its request, grant, send and done times and value, plus sequence, lock, analysis-write and phase lanes; all stored in the unified database. No protocol decoders: AXI, APB, AHB, PCIe, USB and Ethernet are not recognised as such |
+| ODS-TRANS-002 | Transaction correlation | Met (2026-12-03) | **Transaction to waveform:** clicking a transaction on its lane (or in the list) selects it, outlines it, moves the cursor to its start and zooms so it is in view; a signal-based transaction also adds and selects its signals, so the Drivers and Why tabs follow it; an "in flight at the cursor" list follows the cursor across every stream. **Transaction to source:** a sequence item links to its class's and its sequence's source lines and lists the driver messages printed while it was in flight, each a `file:line` link that opens the source; the Log tab's `file:line` links do the same. Checked in the browser on the test capture and on the traffic controller page |
 | ODS-COV-001 | Coverage explorer | Met | ODS page Coverage tab: hit/total per type and per instance, per-test points and points only one test hits (from per-test `.dat` files), files with line coverage, hit counts on the source lines, uncovered points by type with links to the source, FSM states and arcs. Data from Verilator's `coverage.dat` |
 | ODS-COV-002 | Coverage hole analysis | Partial | Uncovered points listed by type and linked to their lines, and which test hits what; no automated root-cause suggestions |
 | ODS-SVA-001 | Assertion dashboard | Met | `ods.py assertions` and the page's Assertions tab: every concurrent assertion with attempts, passes, failures, vacuous successes, evaluated from the waveform (booleans, `\|->`, `\|=>`, `##N`, `##[m:n]`, `$rose` `$fell` `$past` `$onehot0` and similar) and checked against the log. On the SVA self-test, all 17 failures it provokes were found at the same times as Verilator's log; on `tb_simple` all 29 assertions agree (no failures). Other property forms are listed with their log failures only |
@@ -119,16 +128,16 @@ build, through their Tcl interface.
 
 | Requirement | Status | Evidence or gap |
 |---|---|---|
-| Common storage layer between simulator and debugger | Not started | Only VCD files and logs |
+| Common storage layer between simulator and debugger | Met (2026-12-03) | `ods.py db build` puts one run into a single SQLite file: **hierarchy** (scopes), **types**, **signals**, **source mapping** (files, every source line, drivers with their lines), **assertions** (with per-instance counts and failures), **coverage** points, **transactions** (all streams), **UVM runtime data** (every `--uvm-debug` record plus tables for components, connections, sequences, items, overrides, creations, conflicts, config, resources, lookups, phases) and **timing data** (every value change, indexed by signal and time), with a full-text index over every name. The debugger reads it: `ods.py html --db`, `ods.py uvm-debug --db`, `ods.py db search/value/query/info`. It is built from the simulator's outputs in one step after the run; the simulator does not write it during the run |
 
 ## Non-functional requirements (PRD section 24, not in the counts above)
 
 | Requirement | Status | Evidence or gap |
 |---|---|---|
-| RTL simulation performance at or above the Verilator baseline | Met | It is Verilator; our 9 fixes touch only assertion code and FSM coverage extraction; not benchmarked |
-| TB-scale databases | Not started | |
-| Open a project in under 10 seconds | Not measured | |
-| Indexed search in under 1 second | Not measured | |
+| RTL simulation performance at or above the Verilator baseline | Met | It is Verilator; our 9 fixes touch only assertion code and FSM coverage extraction; not benchmarked. `--uvm-debug` adds work only when it is given |
+| TB-scale databases | Partial (2026-12-03) | Measured on a synthetic run (`tests/test_uvm_debug.py`, `ODS_BENCH=1`): 20,000 signals, 2 million value changes and 250,403 UVM records give a 162 MB database built in 14.7 s. Larger runs not tried; the build reads the whole VCD into memory first |
+| Open a project in under 10 seconds | Met for the database (2026-12-03) | The 162 MB database opens in 73 ms (the open reads only its metadata; queries use indexes). The HTML page is different: it embeds the run and is capped by `--max-changes` |
+| Indexed search in under 1 second | Met (2026-12-03) | SQLite FTS5 with the trigram tokenizer (substring search): 7.3 ms for the slowest of five searches on the 162 MB database; a signal's value at a time takes 0.2 ms |
 
 ## PRD roadmap
 
@@ -140,7 +149,7 @@ build, through their Tcl interface.
 | v1.0 | Waveform viewer | Partial (GTKWave, patched with driver tracing, a source window and zoom around the marker; plus the ODS page's waveform view; neither for large data) |
 | v1.0 | Source navigation | Met (both directions, statement level: ODS page, `ods.py src2wave`/`wave2src`, GTKWave `ods::src`, and the patched GTKWave's `t` and source window; module level in rtlbrowse) |
 | v1.0 | Driver tracing | Met (ODS: static drivers and loads, active driver and cause chain at any time; inside the patched GTKWave: `t`, Driver and Load) |
-| v2.0 | SDF, gate-level simulation, coverage debug, UVM debug | Partial (ODS coverage explorer and UVM views from sources and logs; SDF and gate-level not started) |
+| v2.0 | SDF, gate-level simulation, coverage debug, UVM debug | Partial (ODS coverage explorer; UVM debug captured in the simulator with `--uvm-debug`: factory, topology, sequences, arbitration, locks, config and resource databases, shown in the ODS page and CLI; SDF and gate-level not started) |
 | v3.0 | Time-travel debug, AI debug assistant, automated root-cause analysis | Partial (time travel through cause chains and checkpoint replay; the cause chain is a mechanical root-cause trace; no AI assistant) |
 
 ## Success metrics (PRD section 26)

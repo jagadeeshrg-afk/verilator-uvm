@@ -24,7 +24,15 @@ Commands:
                     coverage, assertions, UVM, transactions, cause chains)
   assertions        assertion results: log failures and evaluated attempts
   coverage          coverage summary per type and instance
-  uvm               UVM topology, sequences and message summary
+  uvm               UVM topology, sequences and message summary (from the log
+                    and the testbench sources)
+  uvm-debug FILE VIEW   UVM data the simulator captured (verilator
+                    --uvm-debug): factory overrides, findings and
+                    replacement trace, topology, sequence tree, items,
+                    arbitration, locks, config/resource databases and
+                    lookup trace, phases, messages
+  db build|info|search|value|query   the unified verification database:
+                    every input of a run in one indexed SQLite file
   replay-build / replay-run   checkpoint-based time travel (see replay.py)
 
 Run "ods.py COMMAND -h" for the options of each command.
@@ -317,6 +325,20 @@ def cmd_uvm(args):
     uvm.main(args)
 
 
+def cmd_uvm_debug(args):
+    from odslib import uvmdebug
+    if args.db and args.file in uvmdebug.VIEWS and args.view == "summary":
+        args.view, args.file = args.file, None  # "uvm-debug --db run.vdb factory"
+    if not args.file and not args.db:
+        sys.exit("ods uvm-debug: give the capture file (ovs_uvm_debug.jsonl) or --db")
+    uvmdebug.main(args)
+
+
+def cmd_db(args):
+    from odslib import vdb
+    vdb.main(args)
+
+
 def cmd_replay_build(args):
     from odslib import replay
     replay.build(args)
@@ -388,7 +410,14 @@ def main(argv=None):
     p.set_defaults(fn=cmd_gtkwave)
 
     p = sub.add_parser("html", help="the HTML debugger")
-    common(p)
+    p.add_argument("--tree", help="Verilator --json-only output (V<top>.tree.json); optional with "
+                                  "--uvm-debug (a UVM-only page)")
+    p.add_argument("--meta", help="its .tree.meta.json (default: next to --tree)")
+    p.add_argument("--vcd", help="VCD waveform written by the same build")
+    p.add_argument("--uvm-debug", help="the simulator's UVM capture (verilator --uvm-debug: "
+                                       "ovs_uvm_debug.jsonl)")
+    p.add_argument("--db", help="unified database from 'db build': its UVM data, and its recorded "
+                                "inputs for the options not given")
     p.add_argument("--cov", nargs="*", default=[], help="coverage .dat files (merged first, "
                                                         "then per test)")
     p.add_argument("--log", nargs="*", default=[], help="simulation logs")
@@ -417,6 +446,46 @@ def main(argv=None):
     p.add_argument("--uvm-src", nargs="*", default=[])
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_uvm)
+
+    from odslib import uvmdebug
+    p = sub.add_parser("uvm-debug", help="UVM data captured in the simulator (--uvm-debug)")
+    p.add_argument("file", nargs="?", help="ovs_uvm_debug.jsonl")
+    p.add_argument("view", nargs="?", default="summary", choices=uvmdebug.VIEWS,
+                   help="what to show (trace and lookups take --name)")
+    p.add_argument("--name", help="trace: a type or path; lookups: a field or resource name")
+    p.add_argument("--db", help="read the capture from a unified database instead")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_uvm_debug)
+
+    p = sub.add_parser("db", help="unified verification database (SQLite)")
+    dsub = p.add_subparsers(dest="dbcmd", required=True)
+    q = dsub.add_parser("build", help="import a run's outputs into one database")
+    q.add_argument("--out", required=True, help="database file to write (e.g. run.vdb)")
+    q.add_argument("--tree", help="Verilator --json-only output (V<top>.tree.json)")
+    q.add_argument("--meta", help="its .tree.meta.json (default: next to --tree)")
+    q.add_argument("--vcd", help="VCD waveform")
+    q.add_argument("--log", nargs="*", default=[], help="simulation logs")
+    q.add_argument("--cov", nargs="*", default=[], help="coverage .dat files")
+    q.add_argument("--uvm-debug", help="the simulator's UVM capture (ovs_uvm_debug.jsonl)")
+    q.add_argument("--uvm-src", nargs="*", default=[], help="UVM testbench sources")
+    q.add_argument("--max-changes", type=int, default=None, help="cap on stored value changes")
+    q.add_argument("--quiet", action="store_true")
+    for name, hlp in (("info", "tables, inputs and build timing"),
+                      ("search", "indexed search over every name"),
+                      ("value", "value of a signal at a time"), ("query", "run an SQL query")):
+        q = dsub.add_parser(name, help=hlp)
+        q.add_argument("db", help="database file")
+        if name == "search":
+            q.add_argument("text")
+            q.add_argument("--kind", help="only this kind (signal, scope, uvm_component, ...)")
+            q.add_argument("--limit", type=int, default=50)
+        elif name == "value":
+            q.add_argument("signal")
+            q.add_argument("time", help="e.g. 405000 (waveform units) or 405ns")
+        elif name == "query":
+            q.add_argument("sql")
+            q.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_db)
 
     p = sub.add_parser("replay-build", help="build a checkpointing replay of one instance")
     common(p)

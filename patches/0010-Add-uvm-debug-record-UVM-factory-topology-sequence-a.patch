@@ -1,0 +1,2241 @@
+From 7661c4ed378de6852180331d9fb91a5a3917e46f Mon Sep 17 00:00:00 2001
+From: jagadeeshrg-afk <263742186+jagadeeshrg-afk@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:53:06 +0000
+Subject: [PATCH] Add --uvm-debug: record UVM factory, topology, sequence and
+ database activity
+
+With --uvm-debug the bundled UVM 2020.3.2 packages record UVM run-time
+data to ovs_uvm_debug.jsonl, one JSON object per line
+(+OVS_UVM_DEBUG_FILE=<path> picks the file, +OVS_UVM_DEBUG=0 turns the
+capture off):
+
+- factory: every creation with the requested type, the type produced
+  and the override chain that produced it; every override set, with its
+  outcome and the conflicts (replaced, kept because replace=0,
+  duplicate, set after the type was created, shadowed, never used,
+  chains); the final override tables
+- topology: components with their category, type and port connections,
+  phase and objection activity, sequencer run-time counters
+- sequences: the parent/child tree, item requests, grants, sends and
+  completions, arbitration decisions with the waiting queue, lock and
+  grab requests, grants and releases
+- configuration and resource databases: sets, gets and lookups with
+  their caller, and the pool contents
+- report messages with file and line, and analysis port writes
+
+The capture lives in include/ovs_uvm_debug.svh; include/ovs_uvm_hooks.svh
+defines the hook macros, which compile to nothing without OVS_UVM_DEBUG.
+nodist/ovs_uvm_instrument adds the hooks to a single-file UVM package
+without shifting its line numbers; the two bundled packages were
+prepared with it. The option defines OVS_UVM_DEBUG and adds
+$VERILATOR_ROOT/include to the include path, and installdata now
+installs include/*.svh.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Makefile.in                                   |   1 +
+ bin/verilator                                 |   1 +
+ docs/guide/exe_verilator.rst                  |  25 +
+ include/ovs_uvm_debug.svh                     | 679 ++++++++++++++++++
+ include/ovs_uvm_hooks.svh                     |  85 +++
+ nodist/ovs_uvm_instrument                     | 333 +++++++++
+ src/V3Options.cpp                             |   6 +
+ test_regress/t/t_uvm_ovs_debug.py             | 110 +++
+ test_regress/t/t_uvm_ovs_debug.v              | 289 ++++++++
+ .../t/uvm/uvm_pkg_all_v2020_3_2_dpi.svh       |  72 +-
+ .../t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh     |  72 +-
+ 11 files changed, 1601 insertions(+), 72 deletions(-)
+ create mode 100644 include/ovs_uvm_debug.svh
+ create mode 100644 include/ovs_uvm_hooks.svh
+ create mode 100755 nodist/ovs_uvm_instrument
+ create mode 100755 test_regress/t/t_uvm_ovs_debug.py
+ create mode 100644 test_regress/t/t_uvm_ovs_debug.v
+
+diff --git a/Makefile.in b/Makefile.in
+index cd61590..47fe763 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -264,6 +264,7 @@ VL_INST_INC_SRCDIR_FILES = \
+   include/*.[chv]* \
+   include/*.vlt \
+   include/*.sv \
++  include/*.svh \
+   include/fstcpp/*.[chv]* \
+   include/vltstd/*.[chv]* \
+ 
+diff --git a/bin/verilator b/bin/verilator
+index d563d0a..9ec9dfa 100755
+--- a/bin/verilator
++++ b/bin/verilator
+@@ -612,6 +612,7 @@ detailed descriptions of these arguments.
+     --unroll-limit <loops>      Maximum loop iterations before assuming infinite loop
+     --unroll-stmts <stmts>      Tune maximum loop body size
+     --unused-regexp <regexp>    Tune UNUSED lint signals
++    --uvm-debug                 Record UVM run-time data for debugging (experimental)
+      -V                         Verbose version and config
+      -v <filename>              Verilog library
+     --valgrind                  Run Verilator under valgrind
+diff --git a/docs/guide/exe_verilator.rst b/docs/guide/exe_verilator.rst
+index 3ea7834..635dd0f 100644
+--- a/docs/guide/exe_verilator.rst
++++ b/docs/guide/exe_verilator.rst
+@@ -2314,6 +2314,31 @@ Summary:
+    name matches, will suppress the :option:`UNUSED` warning. Defaults to
+    "\*unused\*". Setting it to "" disables matching.
+ 
++.. option:: --uvm-debug
++
++   Experimental. Records UVM run-time data for debugging: every factory
++   creation with the requested type, the type produced and the chain of
++   overrides that produced it; every override set, with conflicts (replaced,
++   kept because replace=0, duplicate, set after the original type was already
++   created, shadowed, never used, chains and loops); the component topology
++   with ports and their connections; phase and objection activity; sequences
++   with their parent/child tree, item requests, grants and completions;
++   sequencer arbitration decisions with the waiting queue, locks and grabs;
++   configuration and resource database contents, sets, gets and lookups;
++   report messages; and analysis port transactions.
++
++   The option defines ``OVS_UVM_DEBUG`` and adds
++   :file:`$VERILATOR_ROOT/include` to the include path. The UVM 2020.3.2
++   packages in :file:`test_regress/t/uvm` carry the hooks; another
++   single-file UVM package can be prepared with
++   :file:`nodist/ovs_uvm_instrument`. Without the option the hooks are
++   compiled out.
++
++   The data is written to :file:`ovs_uvm_debug.jsonl`, one JSON object per
++   line, or to the file given by ``+OVS_UVM_DEBUG_FILE=<path>`` at run time;
++   ``+OVS_UVM_DEBUG=0`` turns the capture off. Factory conflicts are also
++   printed at the end of the run.
++
+ .. option:: -V
+ 
+    Shows the verbose version, including configuration information compiled
+diff --git a/include/ovs_uvm_debug.svh b/include/ovs_uvm_debug.svh
+new file mode 100644
+index 0000000..c7603ba
+--- /dev/null
++++ b/include/ovs_uvm_debug.svh
+@@ -0,0 +1,679 @@
++// DESCRIPTION: Verilator: OVS UVM debug capture
++//
++// Included at the end of an instrumented uvm_pkg when OVS_UVM_DEBUG is
++// defined (verilator --uvm-debug).  Implements the hooks declared in
++// ovs_uvm_hooks.svh and writes one JSON object per line.
++//
++// Run-time arguments:
++//   +OVS_UVM_DEBUG_FILE=<path>   output file (default ovs_uvm_debug.jsonl)
++//   +OVS_UVM_DEBUG=0             do not capture
++//
++// Record kinds ("k"), each with "t", the simulation time in ns:
++//   header     tool, format, UVM version, units_per_ns
++//   fovr       a set_*_override_by_* call and its outcome (added, replaced,
++//              kept, duplicate, identical), with "late" when the original
++//              type had already been created where the override applies
++//   fcreate    a factory creation: requested type, path, resulting type and
++//              the chain of overrides that produced it
++//   fstate     the final override tables with their use counts
++//   ftypes     every type registered with the factory
++//   fconflict  replaced, kept, duplicate, identical, late, shadowed, unused,
++//              chain and loop findings, also printed at the end of the run
++//   comp       the component topology at end_of_elaboration, with ports and
++//              their connections
++//   phase      phase state changes; obj  objection raise/drop per component
++//   seq        sequence start/end with parent (the sequence tree)
++//   item       sequence item request/grant/send/done
++//   arb        arbitration requests, grants and decisions (with the queue)
++//   lock       lock/grab requests, grants and releases
++//   cfg        configuration database set/get; lookup  every resource lookup
++//   rsrc       the resource pool contents with their accessors
++//   msg        report messages; write  analysis port writes
++//   cstate     per-component runtime counters; end  summary
++//
++// nodist/ods reads the file into the unified verification database.
++//
++// This program is free software; you can redistribute it and/or modify it
++// under the terms of either the GNU Lesser General Public License Version 3
++// or the Perl Artistic License Version 2.0.
++// SPDX-FileCopyrightText: 2026-2026 Wilson Snyder
++// SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++typedef class ovs_uvm_debug;
++
++class ovs_uvm_debug_run_cb extends uvm_run_test_callback;
++  ovs_uvm_debug m_dbg;
++  function new(string name = "ovs_uvm_debug_run_cb");
++    super.new(name);
++  endfunction
++  virtual function void pre_run_test();
++    m_dbg.m_start();
++  endfunction
++  virtual function void post_run_test();
++    m_dbg.m_finish("post_run_test");
++  endfunction
++  virtual function void pre_abort();
++    m_dbg.m_finish("pre_abort");
++  endfunction
++endclass
++
++class ovs_uvm_debug_phase_cb extends uvm_phase_cb;
++  ovs_uvm_debug m_dbg;
++  function new(string name = "ovs_uvm_debug_phase_cb");
++    super.new(name);
++  endfunction
++  virtual function void phase_state_change(uvm_phase phase, uvm_phase_state_change change);
++    m_dbg.m_phase_change(phase, change);
++  endfunction
++endclass
++
++class ovs_uvm_debug_objection_cb extends uvm_objection_callback;
++  ovs_uvm_debug m_dbg;
++  function new(string name = "ovs_uvm_debug_objection_cb");
++    super.new(name);
++  endfunction
++  // An objection is reported once per hierarchy level; keep the level it came from
++  virtual function void raised(uvm_objection objection, uvm_object obj, uvm_object source_obj,
++                               string description, int count);
++    if (obj == source_obj) m_dbg.m_objection("raise", objection, obj, description, count);
++  endfunction
++  virtual function void dropped(uvm_objection objection, uvm_object obj, uvm_object source_obj,
++                                string description, int count);
++    if (obj == source_obj) m_dbg.m_objection("drop", objection, obj, description, count);
++  endfunction
++endclass
++
++class ovs_uvm_debug extends uvm_ovs_hooks;
++  int m_fd;
++  string m_fname;
++  real m_units_per_ns;
++  int unsigned m_nrec;
++  int unsigned m_kind_count[string];
++  bit m_started;
++  bit m_finished;
++  bit m_topology_done;
++  // Factory: first creation time and the paths created, per requested type name
++  real m_first_create[string];
++  string m_create_paths[string][$];
++  bit m_late[string];  // "<kind>|<orig>|<ovrd>|<path>" already reported as late
++  string m_conflicts[$];  // record bodies
++  string m_conflict_lines[$];  // the same findings as text
++  // Locks held, "<sequence id>@<sequencer>"
++  bit m_locks[string];
++  // Per-component runtime counters
++  int unsigned m_ccount[string][string];
++
++  function new();
++    m_fname = "ovs_uvm_debug.jsonl";
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Registration: runs during static initialization, before any initial
++  // block can call run_test(), so that configuration set before the test
++  // starts is captured too.
++  static function bit m_register();
++    string v;
++    ovs_uvm_debug d;
++    ovs_uvm_debug_run_cb cb;
++    if ($value$plusargs("OVS_UVM_DEBUG=%s", v) && (v == "0" || v == "off" || v == "no")) return 0;
++    d = new();
++    if (!d.m_open()) return 0;
++    uvm_ovs_hooks::m_inst = d;
++    cb = new();
++    cb.m_dbg = d;
++    void'(uvm_run_test_callback::add(cb));
++    return 1;
++  endfunction
++
++  function bit m_open();
++    void'($value$plusargs("OVS_UVM_DEBUG_FILE=%s", m_fname));
++    m_fd = $fopen(m_fname, "w");
++    if (m_fd == 0) begin
++      $display("[OVS] UVM debug: cannot write %s; capture is off", m_fname);
++      return 0;
++    end
++    m_units_per_ns = 1ns;
++    emit("header", {",\"tool\":\"ovs_uvm_debug\",\"format\":1,\"uvm\":", js(uvm_revision_string()),
++                    ",\"units_per_ns\":", $sformatf("%0g", m_units_per_ns), ",\"file\":", js(m_fname)},
++         0.0);
++    return 1;
++  endfunction
++
++  // pre_run_test: phase and objection callbacks need the UVM statics, so add them here
++  function void m_start();
++    ovs_uvm_debug_phase_cb pcb;
++    ovs_uvm_debug_objection_cb ocb;
++    if (m_started) return;
++    m_started = 1;
++    pcb = new();
++    pcb.m_dbg = this;
++    uvm_phase_cb_pool::add(null, pcb);
++    ocb = new();
++    ocb.m_dbg = this;
++    uvm_objection_cbs_t::add(null, ocb);
++    emit("run", ",\"op\":\"pre_run_test\"");
++  endfunction
++
++  // post_run_test or pre_abort
++  function void m_finish(string why);
++    if (m_finished || m_fd == 0) return;
++    m_finished = 1;
++    if (!m_topology_done) m_dump_topology();
++    m_dump_factory();
++    m_dump_resources();
++    m_dump_component_state();
++    emit("end", {",\"why\":", js(why), ",\"records\":", jn(m_nrec + 1)});
++    $fclose(m_fd);
++    m_fd = 0;
++    $display("[OVS] UVM debug: %0d records in %s (%s)", m_nrec, m_fname, m_summary());
++    foreach (m_conflict_lines[i]) $display("[OVS] factory %s", m_conflict_lines[i]);
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Output helpers
++  static function string js(string s, int maxlen = 4000);
++    string r;
++    int start;
++    if (s.len() > maxlen) s = {s.substr(0, maxlen - 1), "..."};
++    r = "\"";
++    start = 0;
++    for (int i = 0; i < s.len(); i++) begin
++      bit [7:0] c;
++      string esc;
++      c = s[i];
++      if (c == 8'h22) esc = "\\\"";
++      else if (c == 8'h5c) esc = "\\\\";
++      else if (c == 8'h0a) esc = "\\n";
++      else if (c == 8'h0d) esc = "\\r";
++      else if (c == 8'h09) esc = "\\t";
++      else if (c < 8'h20 || c == 8'h7f) esc = $sformatf("\\u%04x", c);
++      else continue;
++      if (i > start) r = {r, s.substr(start, i - 1)};
++      r = {r, esc};
++      start = i + 1;
++    end
++    if (start < s.len()) r = {r, s.substr(start, s.len() - 1)};
++    return {r, "\""};
++  endfunction
++
++  static function string jn(int v);
++    return $sformatf("%0d", v);
++  endfunction
++
++  static function string jb(bit b);
++    return b ? "1" : "0";
++  endfunction
++
++  static function string tf(real t);
++    return $sformatf("%0.3f", t);
++  endfunction
++
++  static function int m_id(uvm_object o);
++    return (o == null) ? -1 : o.get_inst_id();
++  endfunction
++
++  static function string m_sqr_name(uvm_sequencer_base sqr);
++    return (sqr == null) ? "" : sqr.get_full_name();
++  endfunction
++
++  static function int m_prio(uvm_sequence_base seq, int item_priority);
++    if (item_priority != -1 || seq == null) return item_priority;
++    return seq.get_priority();
++  endfunction
++
++  function real m_now();
++    return $realtime / m_units_per_ns;
++  endfunction
++
++  function void emit(string kind, string body, real t = -1.0);
++    if (m_fd == 0) return;
++    if (t < 0.0) t = m_now();
++    $fdisplay(m_fd, "{\"k\":\"%s\",\"t\":%s%s}", kind, tf(t), body);
++    m_nrec++;
++    m_kind_count[kind] += 1;
++  endfunction
++
++  function void m_count(string path, string what);
++    if (path == "") path = "<top>";
++    m_ccount[path][what] += 1;
++  endfunction
++
++  function void m_max(string path, string what, int unsigned v);
++    if (path == "") path = "<top>";
++    if (!m_ccount[path].exists(what) || m_ccount[path][what] < v) m_ccount[path][what] = v;
++  endfunction
++
++  function string m_summary();
++    string s;
++    s = "";
++    foreach (m_kind_count[k]) begin
++      if (k == "header" || k == "end" || k == "run") continue;
++      s = {s, (s == "") ? "" : ", ", $sformatf("%0d %s", m_kind_count[k], k)};
++    end
++    return s;
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Factory
++  static function string m_chain(uvm_factory_override chain[$]);
++    string s;
++    s = "[";
++    foreach (chain[i]) begin
++      if (i != 0) s = {s, ","};
++      s = {s, "{\"kind\":", js((chain[i].full_inst_path == "") ? "type" : "inst"),
++           ",\"orig\":", js(chain[i].orig.m_type_name), ",\"ovrd\":", js(chain[i].ovrd.m_type_name),
++           ",\"path\":", js(chain[i].full_inst_path), "}"};
++    end
++    return {s, "]"};
++  endfunction
++
++  virtual function void factory_create(string what, string how, string requested, string path,
++                                       uvm_object_wrapper result, uvm_object obj,
++                                       uvm_factory_override chain[$]);
++    string res;
++    res = (result == null) ? "" : result.get_type_name();
++    if (!m_first_create.exists(requested)) m_first_create[requested] = m_now();
++    if (m_create_paths[requested].size() < 256) m_create_paths[requested].push_back(path);
++    emit("fcreate", {",\"what\":", js(what), ",\"by\":", js(how), ",\"req\":", js(requested),
++                     ",\"path\":", js(path), ",\"res\":", js(res), ",\"id\":", jn(m_id(obj)),
++                     ",\"chain\":", m_chain(chain)});
++  endfunction
++
++  function void m_conflict(string what, string kind, string orig, string ovrd, string path,
++                           string prev, string text);
++    m_conflicts.push_back({",\"what\":", js(what), ",\"kind\":", js(kind), ",\"orig\":", js(orig),
++                           ",\"ovrd\":", js(ovrd), ",\"path\":", js(path), ",\"prev\":", js(prev),
++                           ",\"detail\":", js(text)});
++    m_conflict_lines.push_back({what, ": ", text});
++  endfunction
++
++  virtual function void factory_override(string kind, string how, string orig, string ovrd,
++                                         string path, bit replace, string outcome,
++                                         string previous);
++    string late;
++    string what;
++    late = "";
++    what = (kind == "type") ? {"type override '", orig, "' -> '", ovrd, "'"}
++                            : {"instance override '", orig, "' -> '", ovrd, "' at '", path, "'"};
++    // Set after the original type was already created where it applies
++    if ((outcome == "added" || outcome == "replaced") && m_first_create.exists(orig)) begin
++      string paths[$];
++      string hit;
++      hit = "";
++      paths = m_create_paths[orig];
++      foreach (paths[i]) begin
++        if (hit == "" && (kind == "type" || uvm_is_match(path, paths[i]))) hit = paths[i];
++      end
++      if (hit != "") begin
++        late = {",\"late\":{\"first\":", tf(m_first_create[orig]), ",\"path\":", js(hit), "}"};
++        m_late[{kind, "|", orig, "|", ovrd, "|", path}] = 1;
++        m_conflict("late", kind, orig, ovrd, path, "",
++                   {what, " set at ", tf(m_now()), " ns, after '", orig, "' was created at ", hit,
++                    ", which did not get it"});
++      end
++    end
++    if (outcome == "replaced")
++      m_conflict(outcome, kind, orig, ovrd, path, previous,
++                 {what, " replaced the earlier override to '", previous, "'"});
++    else if (outcome == "kept")
++      m_conflict(outcome, kind, orig, ovrd, path, previous,
++                 {what, " ignored: '", orig, "' already produces '", previous, "' and replace=0"});
++    else if (outcome == "duplicate")
++      m_conflict(outcome, kind, orig, ovrd, path, previous, {what, " set more than once"});
++    else if (outcome == "identical")
++      m_conflict(outcome, kind, orig, ovrd, path, previous,
++                 {what, " ignored: a type cannot override itself"});
++    emit("fovr", {",\"kind\":", js(kind), ",\"by\":", js(how), ",\"orig\":", js(orig),
++                  ",\"ovrd\":", js(ovrd), ",\"path\":", js(path), ",\"replace\":", jb(replace),
++                  ",\"outcome\":", js(outcome), ",\"prev\":", js(previous), late});
++  endfunction
++
++  function void m_dump_override(string kind, uvm_factory_override o);
++    emit("fstate", {",\"kind\":", js(kind), ",\"orig\":", js(o.orig.m_type_name),
++                    ",\"ovrd\":", js(o.ovrd.m_type_name), ",\"path\":", js(o.full_inst_path),
++                    ",\"replace\":", jb(o.replace), ",\"used\":", jn(o.used)});
++    if (o.used == 0 && !m_late.exists({kind, "|", o.orig.m_type_name, "|", o.ovrd.m_type_name, "|",
++                                       o.full_inst_path})) begin
++      string paths[$];
++      string hit;
++      string what;
++      hit = "";
++      what = (kind == "type") ? {"type override '", o.orig.m_type_name, "' -> '", o.ovrd.m_type_name, "'"}
++                              : {"instance override '", o.orig.m_type_name, "' -> '", o.ovrd.m_type_name,
++                                 "' at '", o.full_inst_path, "'"};
++      if (m_create_paths.exists(o.orig.m_type_name)) paths = m_create_paths[o.orig.m_type_name];
++      foreach (paths[i]) begin
++        if (hit == "" && (kind == "type" || uvm_is_match(o.full_inst_path, paths[i]))) hit = paths[i];
++      end
++      if (hit == "")
++        m_conflict("unused", kind, o.orig.m_type_name, o.ovrd.m_type_name, o.full_inst_path, "",
++                   {what, " never applied: no '", o.orig.m_type_name, "' was created",
++                    (kind == "inst") ? " at a matching path" : ""});
++      else
++        m_conflict("shadowed", kind, o.orig.m_type_name, o.ovrd.m_type_name, o.full_inst_path, "",
++                   {what, " never applied although '", o.orig.m_type_name, "' was created at ", hit,
++                    ": another override took precedence"});
++    end
++  endfunction
++
++  function void m_find_loops(uvm_factory_override tovr[$]);
++    string next[string];
++    foreach (tovr[i]) begin
++      if (tovr[i].orig.m_type_name != "") next[tovr[i].orig.m_type_name] = tovr[i].ovrd.m_type_name;
++    end
++    foreach (next[a]) begin
++      string cur;
++      string trail;
++      int steps;
++      cur = next[a];
++      trail = {a, " -> ", cur};
++      steps = 0;
++      while (next.exists(cur) && cur != a && steps < 32) begin
++        cur = next[cur];
++        trail = {trail, " -> ", cur};
++        steps++;
++      end
++      if (cur == a)
++        m_conflict("loop", "type", a, next[a], "", "", {"override loop ", trail});
++      else if (steps > 0)
++        m_conflict("chain", "type", a, cur, "", "", {"override chain ", trail});
++    end
++  endfunction
++
++  function void m_dump_factory();
++    uvm_coreservice_t cs;
++    uvm_factory f;
++    uvm_default_factory df;
++    uvm_factory_override tovr[$];
++    uvm_factory_override iovr[$];
++    string types[$];
++    string tl;
++    cs = uvm_coreservice_t::get();
++    f = cs.get_factory();
++    if ($cast(df, f)) begin
++      df.m_ovs_state(tovr, iovr, types);
++      foreach (tovr[i]) m_dump_override("type", tovr[i]);
++      foreach (iovr[i]) m_dump_override("inst", iovr[i]);
++      types.sort();
++      tl = "";
++      foreach (types[i]) tl = {tl, (i == 0) ? "" : ",", js(types[i])};
++      emit("ftypes", {",\"n\":", jn(types.size()), ",\"names\":[", tl, "]"});
++      m_find_loops(tovr);
++    end
++    foreach (m_conflicts[i]) emit("fconflict", m_conflicts[i]);
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Topology and runtime state
++  function void m_dump_topology();
++    uvm_root top;
++    uvm_component kids[$];
++    m_topology_done = 1;
++    top = uvm_root::get();
++    top.get_children(kids);
++    foreach (kids[i]) m_dump_comp(kids[i], 1);
++  endfunction
++
++  function void m_dump_comp(uvm_component c, int depth);
++    uvm_component kids[$];
++    uvm_component parent;
++    uvm_port_component_base pc;
++    uvm_sequencer_base sq;
++    uvm_test tt;
++    uvm_env ee;
++    uvm_agent ag;
++    uvm_monitor mo;
++    uvm_scoreboard sb;
++    string cat;
++    string conn;
++    string extra;
++    cat = "component";
++    conn = "";
++    extra = "";
++    if ($cast(pc, c)) begin
++      uvm_port_list l;
++      cat = pc.is_port() ? "port" : pc.is_export() ? "export" : pc.is_imp() ? "imp" : "portcomp";
++      pc.get_connected_to(l);
++      foreach (l[n]) conn = {conn, (conn == "") ? "" : ",", js(n)};
++    end
++    else if ($cast(sq, c)) begin
++      cat = "sequencer";
++      extra = {",\"arb\":", js(sq.get_arbitration().name())};
++    end
++    else if ($cast(tt, c)) cat = "test";
++    else if ($cast(ee, c)) cat = "env";
++    else if ($cast(ag, c)) begin
++      cat = "agent";
++      extra = {",\"active\":", js(ag.get_is_active().name())};
++    end
++    else if ($cast(mo, c)) cat = "monitor";
++    else if ($cast(sb, c)) cat = "scoreboard";
++    else if (c.has_child("seq_item_port") != 0) cat = "driver";
++    parent = c.get_parent();
++    emit("comp", {",\"path\":", js(c.get_full_name()), ",\"name\":", js(c.get_name()),
++                  ",\"type\":", js(c.get_type_name()), ",\"cat\":", js(cat),
++                  ",\"parent\":", js((parent == null) ? "" : parent.get_full_name()),
++                  ",\"depth\":", jn(depth), ",\"id\":", jn(c.get_inst_id()), extra,
++                  ",\"conn\":[", conn, "]"});
++    c.get_children(kids);
++    foreach (kids[i]) m_dump_comp(kids[i], depth + 1);
++  endfunction
++
++  function void m_phase_change(uvm_phase phase, uvm_phase_state_change change);
++    uvm_phase_state st;
++    if (phase.get_phase_type() != UVM_PHASE_NODE) return;
++    st = change.get_state();
++    emit("phase", {",\"phase\":", js(phase.get_name()), ",\"state\":", js(st.name()),
++                   ",\"domain\":", js(phase.get_domain_name())});
++    if (!m_topology_done && st == UVM_PHASE_ENDED && phase.get_name() == "end_of_elaboration")
++      m_dump_topology();
++  endfunction
++
++  function void m_objection(string op, uvm_objection objection, uvm_object obj, string description,
++                            int count);
++    string path;
++    path = (obj == null) ? "" : obj.get_full_name();
++    if (op == "raise") m_count(path, "objections_raised");
++    emit("obj", {",\"op\":", js(op), ",\"comp\":", js(path), ",\"objection\":", js(objection.get_name()),
++                 ",\"desc\":", js(description), ",\"count\":", jn(count),
++                 ",\"total\":", jn(objection.get_objection_count(obj))});
++  endfunction
++
++  function void m_dump_component_state();
++    foreach (m_ccount[p]) begin
++      int unsigned c[string];
++      string body;
++      c = m_ccount[p];
++      body = "";
++      foreach (c[n]) body = {body, (body == "") ? "" : ",", js(n), ":", jn(c[n])};
++      emit("cstate", {",\"path\":", js(p), ",\"counts\":{", body, "}"});
++    end
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Sequences, items, arbitration, locks
++  virtual function void seq_start(uvm_sequence_base seq, uvm_sequencer_base sqr,
++                                  uvm_sequence_base parent, int prio);
++    string s;
++    s = m_sqr_name(sqr);
++    if (s != "") m_count(s, "sequences");
++    emit("seq", {",\"op\":\"start\",\"id\":", jn(m_id(seq)), ",\"name\":", js(seq.get_full_name()),
++                 ",\"type\":", js(seq.get_type_name()), ",\"sqr\":", js(s),
++                 ",\"parent\":", jn(m_id(parent)), ",\"prio\":", jn(prio)});
++  endfunction
++
++  virtual function void seq_end(uvm_sequence_base seq);
++    string prefix;
++    string held[$];
++    prefix = {jn(m_id(seq)), "@"};
++    foreach (m_locks[k]) begin
++      if (k.len() > prefix.len() && k.substr(0, prefix.len() - 1) == prefix) held.push_back(k);
++    end
++    // A lock still held when the sequence ends is released by the sequencer clean-up
++    foreach (held[i]) begin
++      m_locks.delete(held[i]);
++      emit("lock", {",\"op\":\"release_at_end\",\"sqr\":",
++                    js(held[i].substr(prefix.len(), held[i].len() - 1)), ",\"seq\":", jn(m_id(seq))});
++    end
++    emit("seq", {",\"op\":\"end\",\"id\":", jn(m_id(seq)),
++                 ",\"state\":", js(seq.get_sequence_state().name())});
++  endfunction
++
++  virtual function void item_event(string what, uvm_sequence_base seq, uvm_sequence_item item,
++                                   uvm_sequencer_base sqr);
++    string extra;
++    extra = "";
++    if (what == "request" || what == "send") extra = {",\"type\":", js(item.get_type_name())};
++    if (what == "send") begin
++      string v;
++      v = item.convert2string();
++      if (v == "") v = $sformatf("%p", item);
++      extra = {extra, ",\"val\":", js(v, 1500)};
++      if (sqr != null) m_count(sqr.get_full_name(), "items");
++    end
++    emit("item", {",\"op\":", js(what), ",\"id\":", jn(m_id(item)),
++                  ",\"tid\":", jn(item.get_transaction_id()), ",\"seq\":", jn(m_id(seq)),
++                  ",\"sqr\":", js(m_sqr_name(sqr)), extra});
++  endfunction
++
++  virtual function void arb_request(uvm_sequencer_base sqr, uvm_sequence_base seq, int request_id,
++                                    int item_priority, bit lock_request);
++    emit("arb", {",\"op\":\"req\",\"sqr\":", js(m_sqr_name(sqr)), ",\"seq\":", jn(m_id(seq)),
++                 ",\"rid\":", jn(request_id), ",\"prio\":", jn(m_prio(seq, item_priority)),
++                 ",\"lock\":", jb(lock_request)});
++  endfunction
++
++  virtual function void arb_grant(uvm_sequencer_base sqr, uvm_sequence_base seq, int request_id);
++    emit("arb", {",\"op\":\"grant\",\"sqr\":", js(m_sqr_name(sqr)), ",\"seq\":", jn(m_id(seq)),
++                 ",\"rid\":", jn(request_id)});
++  endfunction
++
++  virtual function void arb_select(uvm_sequencer_base sqr, uvm_sequence_request selected,
++                                   uvm_sequence_request waiting[$]);
++    string w;
++    string s;
++    s = m_sqr_name(sqr);
++    w = "";
++    foreach (waiting[i]) begin
++      uvm_sequence_request r;
++      r = waiting[i];
++      w = {w, (i == 0) ? "" : ",", "{\"rid\":", jn(r.request_id), ",\"seq\":", jn(m_id(r.sequence_ptr)),
++           ",\"prio\":", jn(m_prio(r.sequence_ptr, r.item_priority)),
++           ",\"lock\":", jb(r.request.name() == "SEQ_TYPE_LOCK"),
++           ",\"blocked\":", jb((r.sequence_ptr != null) && sqr.is_blocked(r.sequence_ptr)), "}"};
++    end
++    m_count(s, "arbitrations");
++    m_max(s, "max_waiting", waiting.size());
++    emit("arb", {",\"op\":\"select\",\"sqr\":", js(s), ",\"mode\":", js(sqr.get_arbitration().name()),
++                 ",\"rid\":", jn(selected.request_id), ",\"seq\":", jn(m_id(selected.sequence_ptr)),
++                 ",\"prio\":", jn(m_prio(selected.sequence_ptr, selected.item_priority)),
++                 ",\"wait\":[", w, "]"});
++  endfunction
++
++  virtual function void lock_event(string what, uvm_sequencer_base sqr, uvm_sequence_base seq);
++    string key;
++    key = {jn(m_id(seq)), "@", m_sqr_name(sqr)};
++    if (what == "lock_granted" || what == "grab_granted") begin
++      m_locks[key] = 1;
++      m_count(m_sqr_name(sqr), "locks");
++    end
++    else if (what == "release") m_locks.delete(key);
++    emit("lock", {",\"op\":", js(what), ",\"sqr\":", js(m_sqr_name(sqr)), ",\"seq\":", jn(m_id(seq))});
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Configuration and resource databases
++  virtual function void config_db_access(string op, string cntxt, string scope, string field,
++                                         uvm_resource_base rsrc, int candidates);
++    string extra;
++    extra = "";
++    if (rsrc != null)
++      extra = {",\"type\":", js(rsrc.m_value_type_name()), ",\"val\":", js(rsrc.m_value_as_string(), 500),
++               ",\"prec\":", jn(rsrc.precedence), ",\"rscope\":", js(rsrc.get_scope())};
++    m_count(cntxt, {"config_", op, (rsrc == null) ? "_miss" : ""});
++    emit("cfg", {",\"op\":", js(op), ",\"cntxt\":", js(cntxt), ",\"scope\":", js(scope),
++                 ",\"field\":", js(field), ",\"ok\":", jb(rsrc != null), ",\"n\":", jn(candidates), extra});
++  endfunction
++
++  function void m_dump_rsrc(string name, uvm_resource_base r);
++    string acc;
++    acc = "";
++    if (r.dbg != null) begin
++      uvm_resource_types::access_t a[string];
++      a = r.dbg.access;
++      foreach (a[who]) begin
++        acc = {acc, (acc == "") ? "" : ",", "{\"who\":", js(who), ",\"r\":", jn(a[who].read_count),
++               ",\"w\":", jn(a[who].write_count),
++               ",\"rt\":", tf(real'(a[who].read_time) / m_units_per_ns),
++               ",\"wt\":", tf(real'(a[who].write_time) / m_units_per_ns), "}"};
++      end
++    end
++    emit("rsrc", {",\"name\":", js(name), ",\"scope\":", js(r.get_scope()),
++                  ",\"type\":", js(r.m_value_type_name()), ",\"val\":", js(r.m_value_as_string(), 500),
++                  ",\"prec\":", jn(r.precedence), ",\"ro\":", jb(r.is_read_only()),
++                  ",\"access\":[", acc, "]"});
++  endfunction
++
++  function void m_dump_resources();
++    uvm_resource_pool rp;
++    uvm_resource_types::rsrc_shared_q_t rt[string];
++    uvm_resource_types::rsrc_shared_q_t tt[uvm_resource_base];
++    get_t gr[$];
++    rp = uvm_resource_pool::get();
++    rt = rp.rtab;
++    foreach (rt[name]) begin
++      uvm_resource_base q[$];
++      if (rt[name] == null) continue;
++      q = rt[name].value;
++      foreach (q[i]) m_dump_rsrc(name, q[i]);
++    end
++    tt = rp.ttab;
++    foreach (tt[th]) begin
++      uvm_resource_base q[$];
++      if (tt[th] == null) continue;
++      q = tt[th].value;
++      foreach (q[i]) begin
++        if (q[i].get_name() == "") m_dump_rsrc("", q[i]);
++      end
++    end
++    gr = rp.get_record;
++    foreach (gr[i]) begin
++      string extra;
++      extra = "";
++      if (gr[i].rsrc != null)
++        extra = {",\"type\":", js(gr[i].rsrc.m_value_type_name()), ",\"rscope\":", js(gr[i].rsrc.get_scope()),
++                 ",\"prec\":", jn(gr[i].rsrc.precedence)};
++      emit("lookup", {",\"name\":", js(gr[i].name), ",\"scope\":", js(gr[i].scope),
++                      ",\"ok\":", jb(gr[i].rsrc != null), extra}, real'(gr[i].t) / m_units_per_ns);
++    end
++  endfunction
++
++  //--------------------------------------------------------------------
++  // Messages and analysis traffic
++  virtual function void report_event(uvm_report_message msg);
++    uvm_report_object ro;
++    string comp;
++    string sev;
++    string ctx;
++    ro = msg.get_report_object();
++    comp = (ro == null) ? "" : ro.get_full_name();
++    sev = msg.get_severity().name();
++    ctx = msg.get_context();
++    m_count(comp, sev);
++    emit("msg", {",\"sev\":", js(sev), ",\"id\":", js(msg.get_id()), ",\"comp\":", js(comp),
++                 (ctx == "") ? "" : {",\"ctx\":", js(ctx)},
++                 ",\"file\":", js(msg.get_filename()), ",\"line\":", jn(msg.get_line()),
++                 ",\"msg\":", js(msg.get_message(), 1000)});
++  endfunction
++
++  virtual function void analysis_write(string port, string type_name, string value);
++    m_count(port, "writes");
++    emit("write", {",\"port\":", js(port), ",\"type\":", js(type_name), ",\"val\":", js(value, 1500)});
++  endfunction
++endclass
++
++// Registered during static initialization (see m_register)
++// verilator lint_save
++// verilator lint_off UNUSEDSIGNAL
++bit ovs_uvm_debug_registered = ovs_uvm_debug::m_register();
++// verilator lint_restore
+diff --git a/include/ovs_uvm_hooks.svh b/include/ovs_uvm_hooks.svh
+new file mode 100644
+index 0000000..7380402
+--- /dev/null
++++ b/include/ovs_uvm_hooks.svh
+@@ -0,0 +1,85 @@
++// DESCRIPTION: Verilator: OVS UVM debug hooks (base class)
++//
++// Included by an instrumented uvm_pkg when OVS_UVM_DEBUG is defined
++// (verilator --uvm-debug).  The hook calls that nodist/ovs_uvm_instrument
++// places in the UVM library go through uvm_ovs_hooks::m_inst; the class
++// ovs_uvm_debug (ovs_uvm_debug.svh, included at the end of uvm_pkg)
++// implements them and writes the captured data.  With no instance
++// registered every hook is a null check.
++//
++// This program is free software; you can redistribute it and/or modify it
++// under the terms of either the GNU Lesser General Public License Version 3
++// or the Perl Artistic License Version 2.0.
++// SPDX-FileCopyrightText: 2026-2026 Wilson Snyder
++// SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++typedef class uvm_object;
++typedef class uvm_object_wrapper;
++typedef class uvm_factory_override;
++typedef class uvm_sequencer_base;
++typedef class uvm_sequence_base;
++typedef class uvm_sequence_item;
++typedef class uvm_sequence_request;
++typedef class uvm_resource_base;
++typedef class uvm_report_message;
++
++// The default hooks ignore their arguments
++// verilator lint_save
++// verilator lint_off UNUSEDSIGNAL
++virtual class uvm_ovs_hooks;
++  static uvm_ovs_hooks m_inst;
++  // The overrides the factory's lookup selected, one per step of the chain
++  // (filled by the lookup functions, cleared and read by the create functions)
++  uvm_factory_override m_trail[$];
++
++  // Factory: one call per create_*_by_type / create_*_by_name.  chain holds the
++  // overrides that matched, in the order the factory applied them.
++  virtual function void factory_create(string what, string how, string requested, string path,
++                                       uvm_object_wrapper result, uvm_object obj,
++                                       uvm_factory_override chain[$]);
++  endfunction
++  // Factory: set_*_override_by_*.  outcome is added, replaced, kept (an existing
++  // override won because replace=0), duplicate or identical (ignored).
++  virtual function void factory_override(string kind, string how, string orig, string ovrd,
++                                         string path, bit replace, string outcome,
++                                         string previous);
++  endfunction
++
++  // Sequences and their items
++  virtual function void seq_start(uvm_sequence_base seq, uvm_sequencer_base sqr,
++                                  uvm_sequence_base parent, int prio);
++  endfunction
++  virtual function void seq_end(uvm_sequence_base seq);
++  endfunction
++  // what: request (start_item), grant, send (finish_item), done (item_done seen)
++  virtual function void item_event(string what, uvm_sequence_base seq, uvm_sequence_item item,
++                                   uvm_sequencer_base sqr);
++  endfunction
++
++  // Sequencer arbitration and locks
++  virtual function void arb_request(uvm_sequencer_base sqr, uvm_sequence_base seq, int request_id,
++                                    int item_priority, bit lock_request);
++  endfunction
++  virtual function void arb_grant(uvm_sequencer_base sqr, uvm_sequence_base seq, int request_id);
++  endfunction
++  virtual function void arb_select(uvm_sequencer_base sqr, uvm_sequence_request selected,
++                                   uvm_sequence_request waiting[$]);
++  endfunction
++  // what: lock_request, lock_granted, grab_request, grab_granted, release
++  virtual function void lock_event(string what, uvm_sequencer_base sqr, uvm_sequence_base seq);
++  endfunction
++
++  // Configuration database set/get (rsrc is null for a failed get)
++  virtual function void config_db_access(string op, string cntxt, string scope, string field,
++                                         uvm_resource_base rsrc, int candidates);
++  endfunction
++
++  // Every report message the report server executes
++  virtual function void report_event(uvm_report_message msg);
++  endfunction
++
++  // uvm_analysis_port::write
++  virtual function void analysis_write(string port, string type_name, string value);
++  endfunction
++endclass
++// verilator lint_restore
+diff --git a/nodist/ovs_uvm_instrument b/nodist/ovs_uvm_instrument
+new file mode 100755
+index 0000000..e3f77d1
+--- /dev/null
++++ b/nodist/ovs_uvm_instrument
+@@ -0,0 +1,333 @@
++#!/usr/bin/env python3
++# pylint: disable=C0103,C0114,C0115,C0116,C0209,R0912,R0914,R0915
++######################################################################
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026-2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++#
++######################################################################
++"""Insert the OVS UVM debug hooks into a single-file UVM package.
++
++The input is a concatenated UVM 2020.3.x package such as
++test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh.  Each hook is guarded
++by `ifdef OVS_UVM_DEBUG and written on the line of the statement it
++precedes or follows, so no line moves.  Messages that quote uvm_pkg line
++numbers stay the same, and without the define (verilator --uvm-debug sets
++it) the package is unchanged.
++
++Every edit names the function, task or class it belongs to and the exact
++statement it attaches to; the script stops without writing anything if a
++statement is missing or not unique, so a different UVM release fails loudly
++instead of being half instrumented."""
++
++import argparse
++import re
++import sys
++
++MARK = 'OVS_UVM_DEBUG'
++H = 'if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.'
++
++
++def hook(call):
++    return '`ifdef ' + MARK + ' ' + H + call + '; `endif'
++
++
++def guarded(debug, plain):
++    """Debug text when the define is set, the original text otherwise."""
++    return '`ifdef ' + MARK + ' ' + debug + ' `else ' + plain + ' `endif'
++
++
++FACTORY_STATE = ('function void m_ovs_state(ref uvm_factory_override tovr[$], '
++                 'ref uvm_factory_override iovr[$], ref string types[$]); '
++                 'tovr = m_type_overrides; iovr = m_inst_overrides; types.delete(); '
++                 'foreach (m_types[w]) types.push_back(w.get_type_name()); endfunction')
++
++END_TF = r'^\s*end(task|function)\b'
++END_CLASS = r'^\s*endclass\b'
++
++
++# The override chain of a creation: the lookups (find_override_by_type and
++# find_override_by_name, which recurse through each other) mark the override
++# they select with "lindex.used++"; a hook there appends it to the trail,
++# which the create functions clear before their lookup and read right after
++# it, before the constructor can run another creation.
++TRAIL_CLEAR = hook('m_trail.delete()')
++TRAIL_TAKE = 'if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail;'
++
++
++def by_type_create(what, create):
++    """create_object_by_type / create_component_by_type: the same lookup, with
++    the override chain taken from the trail; create; report."""
++    var = 'uvm_object' if what == 'object' else 'uvm_component'
++    return [
++        (r'^\s*requested_type = find_override_by_type\(requested_type, full_inst_path\);$',
++         'replace', lambda code: guarded(
++             'begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; '
++             + var + ' ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); '
++             + code.strip() + ' ' + TRAIL_TAKE, code)),
++        (r'^\s*return requested_type\.' + re.escape(create) + r';$', 'replace',
++         lambda code: guarded(
++             'ovs_o = requested_type.' + create + '; ' + H + 'factory_create("' + what +
++             '", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, '
++             'ovs_chain); return ovs_o; end', code)),
++    ]
++
++
++def by_name_create(what, create):
++    var = 'uvm_object' if what == 'object' else 'uvm_component'
++    return [
++        (r'^\s*wrapper = find_override_by_name\(requested_type_name, inst_path\);$', 'prepend',
++         TRAIL_CLEAR),
++        (r'^\s*return wrapper\.' + re.escape(create) + r';$', 'replace', lambda code: guarded(
++            'begin uvm_factory_override ovs_chain[$]; ' + var + ' ovs_o; ' + TRAIL_TAKE +
++            ' ovs_o = wrapper.' + create + '; ' + H + 'factory_create("' + what +
++            '", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); '
++            'return ovs_o; end', code)),
++    ]
++
++
++TRAIL_STEP = [(r'^\s*lindex\.used\+\+;$', 'append', hook('m_trail.push_back(lindex)'))]
++
++
++def type_override(how):
++    if how == 'type':
++        orig, ovrd = 'original_type.get_type_name()', 'override_type.get_type_name()'
++        kept = r'^\s*uvm_report_info\("TPREGD", msg, UVM_MEDIUM\);$'
++        repl = r'^\s*uvm_report_info\("TPREGR", msg, UVM_MEDIUM\);$'
++        where = 'append'
++    else:
++        orig, ovrd = 'original_type_name', 'override_type_name'
++        kept = r'^\s*uvm_report_info\("TPREGD", \{"Original type \'",original_type_name,'
++        repl = r'^\s*uvm_report_info\("TPREGR", \{"Original object type \'",original_type_name,'
++        where = 'prepend'
++    args = '"type", "' + how + '", ' + orig + ', ' + ovrd + ', "", replace, '
++    prev = 'm_type_overrides[index].ovrd.m_type_name'
++    edits = [
++        (kept, where, hook('factory_override(' + args + '"kept", ' + prev + ')')),
++        (repl, where, hook('factory_override(' + args + '"replaced", ' + prev + ')')),
++        (r'^\s*m_type_overrides\.push_front\(override\);$', 'append',
++         hook('factory_override(' + args + '"added", "")')),
++    ]
++    if how == 'name':
++        edits.append((r'^\s*uvm_report_warning\("TYPDUP", \{"Requested and actual type name ",$',
++                      'prepend', hook('factory_override(' + args + '"identical", "")')))
++    return edits
++
++
++def inst_override(how):
++    if how == 'type':
++        orig, ovrd = 'original_type.get_type_name()', 'override_type.get_type_name()'
++    else:
++        orig, ovrd = 'original_type_name', 'override_type_name'
++    args = '"inst", "' + how + '", ' + orig + ', ' + ovrd + ', full_inst_path, 1, '
++    return [
++        (r'^\s*return;$', 'prepend', hook('factory_override(' + args + '"duplicate", "")')),
++        (r'^\s*m_inst_overrides\.push_back\(override\);$', 'append',
++         hook('factory_override(' + args + '"added", "")')),
++    ]
++
++
++# (description, scope start regex or None for the whole file, scope end regex,
++#  [(statement regex, action, text or function of the statement's code)])
++EDITS = [
++    ('hook class and factory state accessor', None, None, [
++        (r'^class uvm_default_factory extends uvm_factory;$', 'replace',
++         lambda code: '`ifdef ' + MARK + ' `include "ovs_uvm_hooks.svh" `endif ' + code + ' `ifdef ' +
++         MARK + ' ' + FACTORY_STATE + ' `endif'),
++    ]),
++    ('create_object_by_type', r'^function uvm_object uvm_default_factory::create_object_by_type\b',
++     END_TF, by_type_create('object', 'create_object(name)')),
++    ('create_component_by_type',
++     r'^function uvm_component uvm_default_factory::create_component_by_type\b', END_TF,
++     by_type_create('component', 'create_component(name, parent)')),
++    ('create_object_by_name', r'^function uvm_object uvm_default_factory::create_object_by_name\b',
++     END_TF, by_name_create('object', 'create_object(name)')),
++    ('create_component_by_name',
++     r'^function uvm_component uvm_default_factory::create_component_by_name\b', END_TF,
++     by_name_create('component', 'create_component(name, parent)')),
++    ('find_override_by_name',
++     r'^function uvm_object_wrapper uvm_default_factory::find_override_by_name\b', END_TF,
++     TRAIL_STEP),
++    ('m_find_override_by_type',
++     r'^function uvm_object_wrapper uvm_default_factory::m_find_override_by_type\b', END_TF,
++     TRAIL_STEP),
++    ('set_type_override_by_type',
++     r'^function void uvm_default_factory::set_type_override_by_type\b', END_TF,
++     type_override('type')),
++    ('set_type_override_by_name',
++     r'^function void uvm_default_factory::set_type_override_by_name\b', END_TF,
++     type_override('name')),
++    ('set_inst_override_by_type',
++     r'^function void uvm_default_factory::set_inst_override_by_type\b', END_TF,
++     inst_override('type')),
++    ('set_inst_override_by_name',
++     r'^function void uvm_default_factory::set_inst_override_by_name\b', END_TF,
++     inst_override('name')),
++    ('uvm_sequence_base::start', r'^\s*virtual task start \(uvm_sequencer_base sequencer,', END_TF, [
++        (r'^\s*m_priority\s+= this_priority;$', 'append',
++         hook('seq_start(this, m_sequencer, parent_sequence, this_priority)')),
++        (r'^\s*m_sequence_process = null;$', 'append', hook('seq_end(this)')),
++    ]),
++    ('uvm_sequence_base::start_item', r'^\s*virtual task start_item \(uvm_sequence_item item,',
++     END_TF, [
++         (r'^\s*sequencer\.wait_for_grant\(this, set_priority\);$', 'replace',
++          lambda code: hook('item_event("request", this, item, sequencer)') + ' ' + code + ' ' +
++          hook('item_event("grant", this, item, sequencer)')),
++     ]),
++    ('uvm_sequence_base::finish_item', r'^\s*virtual task finish_item \(uvm_sequence_item item,',
++     END_TF, [
++         (r'^\s*sequencer\.send_request\(this, item\);$', 'prepend',
++          hook('item_event("send", this, item, sequencer)')),
++         (r'^\s*sequencer\.wait_for_item_done\(this, -1\);$', 'append',
++          hook('item_event("done", this, item, sequencer)')),
++     ]),
++    ('uvm_sequencer_base::wait_for_grant', r'^task uvm_sequencer_base::wait_for_grant\(', END_TF, [
++        (r'^\s*m_wait_for_arbitration_completed\(req_s\.request_id\);$', 'replace',
++         lambda code: hook('arb_request(this, sequence_ptr, req_s.request_id, item_priority, '
++                           'lock_request)') + ' ' + code + ' ' +
++         hook('arb_grant(this, sequence_ptr, req_s.request_id)')),
++    ]),
++    ('uvm_sequencer_base::m_select_sequence', r'^task uvm_sequencer_base::m_select_sequence\(',
++     END_TF, [
++         (r'^\s*selected_sequence_request = arb_sequence_q\[selected_sequence\];$', 'append',
++          hook('arb_select(this, selected_sequence_request, arb_sequence_q)')),
++     ]),
++    ('uvm_sequencer_base::m_lock_req', r'^task uvm_sequencer_base::m_lock_req\(', END_TF, [
++        (r'^\s*m_wait_for_arbitration_completed\(new_req\.request_id\);$', 'replace',
++         lambda code: hook('lock_event(lock ? "lock_request" : "grab_request", this, sequence_ptr)') +
++         ' ' + code + ' ' +
++         hook('lock_event(lock ? "lock_granted" : "grab_granted", this, sequence_ptr)')),
++    ]),
++    ('uvm_sequencer_base::m_unlock_req', r'^function void uvm_sequencer_base::m_unlock_req\(',
++     END_TF, [
++         (r'^\s*lock_list\.delete\(q\[0\]\);$', 'append',
++          hook('lock_event("release", this, sequence_ptr)')),
++     ]),
++    ('uvm_config_db default get', r'^\s*virtual function bit get \(uvm_component\s+cntxt,', END_TF, [
++        (r'^\s*r = uvm_resource#\(T\)::get_highest_precedence\(rq\);$', 'append',
++         hook('config_db_access("get", cntxt.get_full_name(), inst_name, field_name, r, rq.size())')),
++    ]),
++    ('uvm_config_db default set', r'^\s*virtual function void set\(string\s+cntxt_name,', END_TF, [
++        (r'^\s*r\.write\(value, cntxt\);$', 'append',
++         hook('config_db_access("set", cntxt.get_full_name(), inst_name, field_name, r, 0)')),
++    ]),
++    ('report server execute_report_message',
++     r'^\s*virtual function void execute_report_message\(uvm_report_message report_message,', END_TF, [
++         (r'^\s*incr_severity_count\(report_message\.get_severity\(\)\);$', 'prepend',
++          hook('report_event(report_message)')),
++     ]),
++    ('uvm_analysis_port::write', r'^class uvm_analysis_port # \(type T = int\)$', END_CLASS, [
++        (r'^\s*uvm_tlm_if_base # \(T, T\) tif;$', 'append',
++         hook('analysis_write(get_full_name(), $typename(T), $sformatf("%p", t))')),
++    ]),
++    ('package end', None, None, [
++        (r'^endpackage\b', 'prepend-last', '`ifdef ' + MARK + ' `include "ovs_uvm_debug.svh" `endif'),
++    ]),
++]
++
++
++def scopes(lines, start_re, end_re):
++    """(first, last) line index ranges of every scope opened by start_re."""
++    if start_re is None:
++        return [(0, len(lines) - 1)]
++    out = []
++    sre = re.compile(start_re)
++    ere = re.compile(end_re)
++    for i, line in enumerate(lines):
++        if sre.search(line):
++            j = i + 1
++            while j < len(lines) and not ere.search(lines[j]):
++                j += 1
++            out.append((i, min(j, len(lines) - 1)))
++    return out
++
++
++def apply_edit(lines, idx, action, text):
++    line = lines[idx]
++    nl = '\n' if line.endswith('\n') else ''
++    body = line[:len(line) - len(nl)]
++    indent = body[:len(body) - len(body.lstrip())]
++    code = body.strip()
++    if action == 'append':
++        new = indent + code + ' ' + text
++    elif action in ('prepend', 'prepend-last'):
++        new = indent + text + ' ' + code
++    elif action == 'replace':
++        new = indent + text(code)
++    else:
++        raise ValueError(action)
++    lines[idx] = new + nl
++
++
++def instrument(text, verbose=False):
++    lines = text.splitlines(keepends=True)
++    errors = []
++    plan = []  # (line index, action, text, description)
++    for desc, start_re, end_re, edits in EDITS:
++        ranges = scopes(lines, start_re, end_re)
++        if not ranges:
++            errors.append('%s: scope not found (%s)' % (desc, start_re))
++            continue
++        for anchor, action, txt in edits:
++            are = re.compile(anchor)
++            hits = [i for (a, b) in ranges for i in range(a, b + 1) if are.search(lines[i])]
++            if action == 'prepend-last' and hits:
++                hits = hits[-1:]
++            if len(hits) != 1:
++                errors.append('%s: statement %s found %d times, expected once' %
++                              (desc, anchor, len(hits)))
++                continue
++            plan.append((hits[0], action, txt, desc))
++    if errors:
++        return None, errors
++    for idx, action, txt, desc in plan:
++        apply_edit(lines, idx, action, txt)
++        if verbose:
++            print('  line %d: %s' % (idx + 1, desc))
++    return ''.join(lines), []
++
++
++def main():
++    parser = argparse.ArgumentParser(
++        formatter_class=argparse.RawDescriptionHelpFormatter,
++        description=__doc__,
++        epilog='Example:\n  nodist/ovs_uvm_instrument --in-place '
++        'test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh')
++    parser.add_argument('input', help='single-file UVM package')
++    parser.add_argument('output', nargs='?', help='output file (default: standard output)')
++    parser.add_argument('--in-place', action='store_true', help='rewrite the input file')
++    parser.add_argument('--check', action='store_true',
++                        help='only report whether the file is instrumented (exit 0 if so)')
++    parser.add_argument('--verbose', action='store_true', help='list every edit')
++    args = parser.parse_args()
++
++    with open(args.input, encoding='utf-8', newline='') as fh:
++        text = fh.read()
++    done = '"ovs_uvm_hooks.svh"' in text
++    if args.check:
++        print('%s: %s' % (args.input, 'instrumented' if done else 'not instrumented'))
++        sys.exit(0 if done else 1)
++    if done:
++        sys.exit('%s: already instrumented' % args.input)
++    out, errors = instrument(text, args.verbose)
++    if errors:
++        for e in errors:
++            print('%Error: ovs_uvm_instrument: ' + args.input + ': ' + e, file=sys.stderr)
++        sys.exit(1)
++    if text.count('\n') != out.count('\n'):
++        sys.exit('internal error: line count changed')
++    dest = args.input if args.in_place else args.output
++    if dest:
++        with open(dest, 'w', encoding='utf-8', newline='') as fh:
++            fh.write(out)
++        print('%s: %d hooks inserted%s' %
++              (dest, out.count(MARK) - text.count(MARK), ' (in place)' if args.in_place else ''))
++    else:
++        sys.stdout.write(out)
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/src/V3Options.cpp b/src/V3Options.cpp
+index bf7aacb..787cd48 100644
+--- a/src/V3Options.cpp
++++ b/src/V3Options.cpp
+@@ -1948,6 +1948,12 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
+     DECL_OPTION("-unroll-limit", Set, &m_unrollLimit);
+     DECL_OPTION("-unroll-stmts", Set, &m_unrollStmts).undocumented();  // Optimization tweak
+     DECL_OPTION("-unused-regexp", Set, &m_unusedRegexp);
++    DECL_OPTION("-uvm-debug", CbCall, [this]() {
++        // OVS: the instrumented uvm_pkg captures UVM debug data when OVS_UVM_DEBUG is set;
++        // its implementation is include/ovs_uvm_debug.svh
++        addDefine("OVS_UVM_DEBUG", false);
++        addIncDirFallback(V3Os::filenameJoin(getenvVERILATOR_ROOT(), "include"));
++    });
+ 
+     DECL_OPTION("-V", CbCall, [this]() {
+         showVersion(true);
+diff --git a/test_regress/t/t_uvm_ovs_debug.py b/test_regress/t/t_uvm_ovs_debug.py
+new file mode 100755
+index 0000000..af3d590
+--- /dev/null
++++ b/test_regress/t/t_uvm_ovs_debug.py
+@@ -0,0 +1,110 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: Verilog Test driver/expect definition
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import json
++
++import vltest_bootstrap
++
++test.priority(50)
++test.scenarios('vlt')
++
++if test.have_dev_gcov:
++    test.skip("Test suite intended for full dev coverage without needing this test")
++
++test.compile(v_flags2=[
++    "--binary",
++    test.build_jobs_groups,
++    "--CFLAGS -O0",
++    "-Wall",
++    "--uvm-debug",
++    "+incdir+t/uvm",  #
++    "t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh",
++])
++
++jsonl = test.obj_dir + "/ovs_uvm_debug.jsonl"
++test.execute(all_run_flags=['+UVM_NO_RELNOTES', '+OVS_UVM_DEBUG_FILE=' + jsonl])
++
++test.file_grep(test.run_log_filename, r'\*-\* All Finished \*-\*')
++test.file_grep(test.run_log_filename, r'\[OVS\] UVM debug: \d+ records in ')
++test.file_grep(test.run_log_filename, r'\[OVS\] factory late: type override .cfg_obj.')
++
++with open(jsonl, encoding='utf-8') as fh:
++    recs = [json.loads(line) for line in fh]
++
++
++def find(rec_kind, **want):
++    return [r for r in recs if r['k'] == rec_kind and all(r.get(a) == v for a, v in want.items())]
++
++
++def expect(cond, what):
++    if not cond:
++        test.error("ovs_uvm_debug.jsonl: expected " + what)
++
++
++expect(recs[0]['k'] == 'header' and recs[-1]['k'] == 'end', "header first and end last")
++expect(all(b['t'] >= 0 for b in recs), "non-negative times")
++
++# Factory: replacement tracing through the chain pkt -> big_pkt -> huge_pkt
++made = find('fcreate', req='pkt', res='huge_pkt')
++expect(len(made) == 10, "10 pkt creations resolved to huge_pkt, got %d" % len(made))
++expect([c['ovrd'] for c in made[0]['chain']] == ['big_pkt', 'huge_pkt'], "the two-step chain")
++expect(find('fcreate', req='pkt_seq', res='pkt_seq_slow', path='uvm_test_top.e.ag.sqr.top.b'),
++       "instance override of sequence b")
++expect(find('fcreate', req='test', by='name', what='component'), "test created by name")
++for outcome in ('added', 'kept', 'replaced', 'identical', 'duplicate'):
++    expect(find('fovr', outcome=outcome), "an override with outcome " + outcome)
++late = find('fovr', orig='cfg_obj', ovrd='cfg_obj2')
++expect(late and 'late' in late[0], "cfg_obj override flagged late")
++conflicts = {c['what'] for c in find('fconflict')}
++for what in ('kept', 'replaced', 'identical', 'duplicate', 'late', 'shadowed', 'unused', 'chain'):
++    expect(what in conflicts, "conflict " + what)
++expect(find('fstate', kind='type', orig='pkt', ovrd='big_pkt'), "final type override table")
++expect(find('ftypes') and 'huge_pkt' in find('ftypes')[0]['names'], "registered types")
++
++# Topology with categories and port connections
++cats = {c['path']: c['cat'] for c in find('comp')}
++expect(cats.get('uvm_test_top') == 'test', "test component")
++expect(cats.get('uvm_test_top.e.ag') == 'agent', "agent")
++expect(cats.get('uvm_test_top.e.ag.sqr') == 'sequencer', "sequencer")
++expect(cats.get('uvm_test_top.e.ag.d') == 'driver', "driver")
++expect(cats.get('uvm_test_top.e.s') == 'scoreboard', "scoreboard")
++ap = find('comp', path='uvm_test_top.e.ag.d.ap')
++expect(ap and ap[0]['cat'] == 'port' and 'uvm_test_top.e.s.imp' in ap[0]['conn'],
++       "analysis port connected to the scoreboard imp")
++expect(find('phase', phase='run', state='UVM_PHASE_STARTED'), "run phase start")
++expect(find('obj', op='raise', comp='uvm_test_top'), "objection raised by the test")
++
++# Sequence tree, items, arbitration and locks
++top = find('seq', op='start', type='top_seq')
++expect(top, "top_seq started")
++kids = [s for s in find('seq', op='start') if top and s['parent'] == top[0]['id']]
++expect(len(kids) == 4, "four children of top_seq, got %d" % len(kids))
++expect(len(find('seq', op='end')) == len(find('seq', op='start')), "every sequence ended")
++for op in ('request', 'grant', 'send', 'done'):
++    expect(len(find('item', op=op)) == 10, "10 item %s events" % op)
++expect(find('item', op='send', val='src=1 data=0x10'), "item value from convert2string")
++sel = find('arb', op='select', mode='UVM_SEQ_ARB_STRICT_FIFO')
++expect(any(len(s['wait']) > 1 for s in sel), "an arbitration with competing requests")
++for op in ('lock_request', 'lock_granted', 'grab_request', 'grab_granted', 'release'):
++    expect(find('lock', op=op), "lock event " + op)
++
++# Configuration and resource databases
++expect(find('cfg', op='set', field='early_knob'), "config set before run_test")
++expect(find('cfg', op='get', field='cfg', ok=1, cntxt='uvm_test_top.e.ag'), "successful get")
++expect(find('cfg', op='get', field='missing_knob', ok=0), "failed get")
++expect(find('rsrc', name='mode', val='"fast"'), "resource pool entry")
++expect(find('lookup', name='mode', ok=1), "resource lookup trace")
++
++# Messages and analysis traffic
++expect(len(find('write', port='uvm_test_top.e.ag.d.ap')) == 10, "10 analysis writes")
++drv = find('msg', id='DRV')
++expect(len(drv) == 10 and drv[0]['file'].endswith('t_uvm_ovs_debug.v'), "driver messages with file")
++expect(find('cstate', path='uvm_test_top.e.ag.sqr'), "sequencer runtime counters")
++
++test.passes()
+diff --git a/test_regress/t/t_uvm_ovs_debug.v b/test_regress/t/t_uvm_ovs_debug.v
+new file mode 100644
+index 0000000..e0ddc6a
+--- /dev/null
++++ b/test_regress/t/t_uvm_ovs_debug.v
+@@ -0,0 +1,289 @@
++// DESCRIPTION: Verilator: --uvm-debug capture of factory overrides and
++// conflicts, topology, sequences, arbitration, locks, configuration and
++// resource databases, messages and analysis traffic
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Wilson Snyder
++// SPDX-License-Identifier: CC0-1.0
++
++// Test requires command line be passed uvm_pkg.sv before this filename
++
++// verilator lint_off DECLFILENAME
++
++module t;
++  import uvm_pkg::*;
++  // verilator lint_off UNUSEDSIGNAL
++  // verilator lint_off WIDTHTRUNC
++
++  class pkt extends uvm_sequence_item;
++    bit [7:0] data;
++    int src;
++    `uvm_object_utils(pkt)
++    function new(string name = "pkt");
++      super.new(name);
++    endfunction
++    virtual function string convert2string();
++      return $sformatf("src=%0d data=0x%02x", src, data);
++    endfunction
++  endclass
++
++  // pkt -> big_pkt -> huge_pkt: a chain of two type overrides
++  class big_pkt extends pkt;
++    `uvm_object_utils(big_pkt)
++    function new(string name = "big_pkt");
++      super.new(name);
++    endfunction
++  endclass
++
++  class huge_pkt extends big_pkt;
++    `uvm_object_utils(huge_pkt)
++    function new(string name = "huge_pkt");
++      super.new(name);
++    endfunction
++  endclass
++
++  class other_pkt extends pkt;
++    `uvm_object_utils(other_pkt)
++    function new(string name = "other_pkt");
++      super.new(name);
++    endfunction
++  endclass
++
++  class cfg_obj extends uvm_object;
++    int n_items = 3;
++    `uvm_object_utils(cfg_obj)
++    function new(string name = "cfg_obj");
++      super.new(name);
++    endfunction
++  endclass
++
++  class cfg_obj2 extends cfg_obj;
++    `uvm_object_utils(cfg_obj2)
++    function new(string name = "cfg_obj2");
++      super.new(name);
++    endfunction
++  endclass
++
++  class never_made extends uvm_object;
++    `uvm_object_utils(never_made)
++    function new(string name = "never_made");
++      super.new(name);
++    endfunction
++  endclass
++
++  class pkt_seq extends uvm_sequence #(pkt);
++    int src;
++    `uvm_object_utils(pkt_seq)
++    function new(string name = "pkt_seq");
++      super.new(name);
++    endfunction
++    virtual task body();
++      for (int i = 0; i < 3; i++) begin
++        pkt p;
++        p = pkt::type_id::create("p", , get_full_name());
++        start_item(p);
++        p.src = src;
++        p.data = 8'(src * 16 + i);
++        finish_item(p);
++      end
++    endtask
++  endclass
++
++  // Instance override targets for the sequence b
++  class pkt_seq_slow extends pkt_seq;
++    `uvm_object_utils(pkt_seq_slow)
++    function new(string name = "pkt_seq_slow");
++      super.new(name);
++    endfunction
++  endclass
++
++  class pkt_seq_fast extends pkt_seq;
++    `uvm_object_utils(pkt_seq_fast)
++    function new(string name = "pkt_seq_fast");
++      super.new(name);
++    endfunction
++  endclass
++
++  class lock_seq extends uvm_sequence #(pkt);
++    bit use_grab;
++    `uvm_object_utils(lock_seq)
++    function new(string name = "lock_seq");
++      super.new(name);
++    endfunction
++    virtual task body();
++      pkt p;
++      if (use_grab) grab();
++      else lock();
++      repeat (2) begin
++        p = pkt::type_id::create("p", , get_full_name());
++        start_item(p);
++        p.src = use_grab ? 9 : 8;
++        p.data = 8'haa;
++        finish_item(p);
++      end
++      if (use_grab) ungrab();
++      else unlock();
++    endtask
++  endclass
++
++  class top_seq extends uvm_sequence #(pkt);
++    `uvm_object_utils(top_seq)
++    function new(string name = "top_seq");
++      super.new(name);
++    endfunction
++    virtual task body();
++      pkt_seq a;
++      pkt_seq b;
++      lock_seq l;
++      lock_seq g;
++      a = pkt_seq::type_id::create("a", , get_full_name());
++      b = pkt_seq::type_id::create("b", , get_full_name());
++      l = lock_seq::type_id::create("l", , get_full_name());
++      g = lock_seq::type_id::create("g", , get_full_name());
++      a.src = 1;
++      b.src = 2;
++      g.use_grab = 1;
++      fork
++        a.start(m_sequencer, this, 100);
++        b.start(m_sequencer, this, 200);
++        begin
++          #15;
++          l.start(m_sequencer, this);
++        end
++        begin
++          #35;
++          g.start(m_sequencer, this);
++        end
++      join
++    endtask
++  endclass
++
++  class drv extends uvm_driver #(pkt);
++    uvm_analysis_port #(pkt) ap;
++    `uvm_component_utils(drv)
++    function new(string name, uvm_component parent);
++      super.new(name, parent);
++    endfunction
++    virtual function void build_phase(uvm_phase phase);
++      super.build_phase(phase);
++      ap = new("ap", this);
++    endfunction
++    virtual task run_phase(uvm_phase phase);
++      forever begin
++        seq_item_port.get_next_item(req);
++        #10;
++        ap.write(req);
++        `uvm_info("DRV", req.convert2string(), UVM_LOW)
++        seq_item_port.item_done();
++      end
++    endtask
++  endclass
++
++  class sb extends uvm_scoreboard;
++    uvm_analysis_imp #(pkt, sb) imp;
++    int count;
++    `uvm_component_utils(sb)
++    function new(string name, uvm_component parent);
++      super.new(name, parent);
++      imp = new("imp", this);
++    endfunction
++    function void write(pkt p);
++      count++;
++    endfunction
++  endclass
++
++  class agent extends uvm_agent;
++    uvm_sequencer #(pkt) sqr;
++    drv d;
++    cfg_obj cfg;
++    int knob;
++    int missing;
++    `uvm_component_utils(agent)
++    function new(string name, uvm_component parent);
++      super.new(name, parent);
++    endfunction
++    virtual function void build_phase(uvm_phase phase);
++      super.build_phase(phase);
++      if (!uvm_config_db#(cfg_obj)::get(this, "", "cfg", cfg)) `uvm_error("CFG", "no cfg")
++      if (!uvm_config_db#(int)::get(this, "", "knob", knob)) `uvm_error("CFG", "no knob")
++      if (uvm_config_db#(int)::get(this, "", "missing_knob", missing)) `uvm_error("CFG", "unexpected")
++      sqr = uvm_sequencer#(pkt)::type_id::create("sqr", this);
++      d = drv::type_id::create("d", this);
++    endfunction
++    virtual function void connect_phase(uvm_phase phase);
++      d.seq_item_port.connect(sqr.seq_item_export);
++    endfunction
++  endclass
++
++  class env extends uvm_env;
++    agent ag;
++    sb s;
++    `uvm_component_utils(env)
++    function new(string name, uvm_component parent);
++      super.new(name, parent);
++    endfunction
++    virtual function void build_phase(uvm_phase phase);
++      super.build_phase(phase);
++      ag = agent::type_id::create("ag", this);
++      s = sb::type_id::create("s", this);
++    endfunction
++    virtual function void connect_phase(uvm_phase phase);
++      ag.d.ap.connect(s.imp);
++    endfunction
++  endclass
++
++  class test extends uvm_test;
++    env e;
++    `uvm_component_utils(test)
++    function new(string name, uvm_component parent = null);
++      super.new(name, parent);
++    endfunction
++    virtual function void build_phase(uvm_phase phase);
++      uvm_factory f;
++      cfg_obj c;
++      super.build_phase(phase);
++      f = uvm_factory::get();
++      // Type overrides: added (and chained), kept (replace=0), replaced, identical
++      pkt::type_id::set_type_override(big_pkt::get_type());
++      big_pkt::type_id::set_type_override(huge_pkt::get_type());
++      pkt::type_id::set_type_override(other_pkt::get_type(), 0);
++      never_made::type_id::set_type_override(cfg_obj::get_type());
++      never_made::type_id::set_type_override(cfg_obj2::get_type());
++      f.set_type_override_by_name("cfg_obj", "cfg_obj");
++      // Instance overrides: used, duplicate, shadowed by the first one
++      f.set_inst_override_by_type(pkt_seq::get_type(), pkt_seq_slow::get_type(), "*.top.b");
++      f.set_inst_override_by_type(pkt_seq::get_type(), pkt_seq_slow::get_type(), "*.top.b");
++      f.set_inst_override_by_type(pkt_seq::get_type(), pkt_seq_fast::get_type(), "*.b");
++      // Configuration and resources
++      c = cfg_obj::type_id::create("c", this);
++      uvm_config_db#(cfg_obj)::set(this, "e.ag", "cfg", c);
++      uvm_config_db#(int)::set(this, "e.*", "knob", 7);
++      uvm_resource_db#(string)::set("shared", "mode", "fast", this);
++      e = env::type_id::create("e", this);
++    endfunction
++    virtual task run_phase(uvm_phase phase);
++      top_seq ts;
++      string mode;
++      phase.raise_objection(this, "running top_seq");
++      e.ag.sqr.set_arbitration(UVM_SEQ_ARB_STRICT_FIFO);
++      if (!uvm_resource_db#(string)::read_by_name("shared", "mode", mode, this))
++        `uvm_error("RSRC", "no mode")
++      ts = top_seq::type_id::create("top", , e.ag.sqr.get_full_name());
++      ts.start(e.ag.sqr);
++      // Too late: cfg_obj was created during build
++      cfg_obj::type_id::set_type_override(cfg_obj2::get_type());
++      phase.drop_objection(this, "running top_seq");
++    endtask
++    virtual function void report_phase(uvm_phase phase);
++      super.report_phase(phase);
++      if (e.s.count == 10) $write("*-* All Finished *-*\n");
++      else $write("%%Error: scoreboard saw %0d items, expected 10\n", e.s.count);
++    endfunction
++  endclass
++
++  initial begin
++    // Set before run_test: the capture starts at static initialization
++    uvm_config_db#(int)::set(null, "*", "early_knob", 1);
++    run_test("test");
++  end
++endmodule
+diff --git a/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_dpi.svh b/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_dpi.svh
+index b6d5450..d3a6d62 100644
+--- a/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_dpi.svh
++++ b/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_dpi.svh
+@@ -5842,7 +5842,7 @@ virtual class uvm_factory extends uvm_void;
+     function uvm_object_wrapper find_wrapper_by_name            (string type_name);
+   pure  virtual function void print (int all_types=1);
+ endclass
+-class uvm_default_factory extends uvm_factory;
++`ifdef OVS_UVM_DEBUG `include "ovs_uvm_hooks.svh" `endif class uvm_default_factory extends uvm_factory; `ifdef OVS_UVM_DEBUG function void m_ovs_state(ref uvm_factory_override tovr[$], ref uvm_factory_override iovr[$], ref string types[$]); tovr = m_type_overrides; iovr = m_inst_overrides; types.delete(); foreach (m_types[w]) types.push_back(w.get_type_name()); endfunction `endif
+   extern virtual function void register (uvm_object_wrapper obj);
+   extern virtual function
+       void set_inst_override_by_type (uvm_object_wrapper original_type,
+@@ -6069,12 +6069,12 @@ function void uvm_default_factory::set_type_override_by_type (uvm_object_wrapper
+              m_type_overrides[index].ovrd.m_type_name,"'"};
+       if (!replace) begin
+         msg = {msg, ".  Set 'replace' argument to replace the existing entry."};
+-        uvm_report_info("TPREGD", msg, UVM_MEDIUM);
++        uvm_report_info("TPREGD", msg, UVM_MEDIUM); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "kept", m_type_overrides[index].ovrd.m_type_name); `endif
+         return;
+       end
+       msg = {msg, ".  Replacing with override to produce type '",
+                   override_type.get_type_name(),"'."};
+-      uvm_report_info("TPREGR", msg, UVM_MEDIUM);
++      uvm_report_info("TPREGR", msg, UVM_MEDIUM); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "replaced", m_type_overrides[index].ovrd.m_type_name); `endif
+       replaced = 1;
+       m_type_overrides[index].orig.m_type = original_type;
+       m_type_overrides[index].orig.m_type_name = original_type.get_type_name();
+@@ -6093,7 +6093,7 @@ function void uvm_default_factory::set_type_override_by_type (uvm_object_wrapper
+                    .ovrd_type(override_type),
+                    .ovrd_type_name(override_type.get_type_name()),
+                    .replace(replace));
+-    m_type_overrides.push_front(override);
++    m_type_overrides.push_front(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "added", ""); `endif
+   end
+ endfunction
+ function void uvm_default_factory::set_type_override_by_name (string original_type_name,
+@@ -6109,7 +6109,7 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
+     override_type = m_type_names[override_type_name];
+   end
+   if (original_type_name == override_type_name) begin
+-    uvm_report_warning("TYPDUP", {"Requested and actual type name ",
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "identical", ""); `endif uvm_report_warning("TYPDUP", {"Requested and actual type name ",
+       " arguments are identical: ",original_type_name,". Ignoring this override."}, UVM_NONE);
+     return;
+   end
+@@ -6118,12 +6118,12 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
+     .requested_type(original_type),
+     .requested_type_name(original_type_name))) begin
+       if (!replace) begin
+-        uvm_report_info("TPREGD", {"Original type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
++        `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "kept", m_type_overrides[index].ovrd.m_type_name); `endif uvm_report_info("TPREGD", {"Original type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
+           "' already registered to produce '",m_type_overrides[index].ovrd.m_type_name,
+           "'.  Set 'replace' argument to replace the existing entry."}, UVM_MEDIUM);
+         return;
+       end
+-      uvm_report_info("TPREGR", {"Original object type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
++      `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "replaced", m_type_overrides[index].ovrd.m_type_name); `endif uvm_report_info("TPREGR", {"Original object type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
+         "' already registered to produce '",m_type_overrides[index].ovrd.m_type_name,
+         "'.  Replacing with override to produce type '",override_type_name,"'."}, UVM_MEDIUM);
+       replaced = 1;
+@@ -6146,7 +6146,7 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
+                    .ovrd_type_name(override_type_name),
+                    .replace(replace)
+                    );
+-    m_type_overrides.push_front(override);
++    m_type_overrides.push_front(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "added", ""); `endif
+   end
+ endfunction
+ function bit uvm_default_factory::check_inst_override_exists (uvm_object_wrapper original_type,
+@@ -6186,14 +6186,14 @@ function void uvm_default_factory::set_inst_override_by_type (uvm_object_wrapper
+                                  override_type,
+                                  override_type.get_type_name(),
+                                  full_inst_path)) begin
+-    return;
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "type", original_type.get_type_name(), override_type.get_type_name(), full_inst_path, 1, "duplicate", ""); `endif return;
+   end
+   override = new(.full_inst_path(full_inst_path),
+                  .orig_type(original_type),
+                  .orig_type_name(original_type.get_type_name()),
+                  .ovrd_type(override_type),
+                  .ovrd_type_name(override_type.get_type_name()));
+-  m_inst_overrides.push_back(override);
++  m_inst_overrides.push_back(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "type", original_type.get_type_name(), override_type.get_type_name(), full_inst_path, 1, "added", ""); `endif
+ endfunction
+ function void uvm_default_factory::set_inst_override_by_name (string original_type_name,
+                                                       string override_type_name,
+@@ -6220,9 +6220,9 @@ function void uvm_default_factory::set_inst_override_by_name (string original_ty
+                                  override_type,
+                                  override_type_name,
+                                  full_inst_path)) begin
+-    return;
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "name", original_type_name, override_type_name, full_inst_path, 1, "duplicate", ""); `endif return;
+   end
+-  m_inst_overrides.push_back(override);
++  m_inst_overrides.push_back(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "name", original_type_name, override_type_name, full_inst_path, 1, "added", ""); `endif
+ endfunction
+ function void uvm_default_factory::set_type_alias(string alias_type_name,
+                           uvm_object_wrapper original_type);
+@@ -6282,7 +6282,7 @@ function uvm_object uvm_default_factory::create_object_by_name (string requested
+     inst_path = parent_inst_path;
+   end
+   m_override_info.delete();
+-  wrapper = find_override_by_name(requested_type_name, inst_path);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); `endif wrapper = find_override_by_name(requested_type_name, inst_path);
+   if (wrapper==null) begin
+     wrapper = m_resolve_type_name_by_inst(requested_type_name,inst_path);
+     if(wrapper == null) begin
+@@ -6291,7 +6291,7 @@ function uvm_object uvm_default_factory::create_object_by_name (string requested
+       return null;
+     end
+   end
+-  return wrapper.create_object(name);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object ovs_o; if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; ovs_o = wrapper.create_object(name); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("object", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); return ovs_o; end `else return wrapper.create_object(name); `endif
+ endfunction
+ function uvm_object uvm_default_factory::create_object_by_type (uvm_object_wrapper requested_type,
+                                                         string parent_inst_path="",
+@@ -6306,8 +6306,8 @@ function uvm_object uvm_default_factory::create_object_by_type (uvm_object_wrapp
+   else begin
+     full_inst_path = parent_inst_path;
+   end
+-  requested_type = find_override_by_type(requested_type, full_inst_path);
+-  return requested_type.create_object(name);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; uvm_object ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); requested_type = find_override_by_type(requested_type, full_inst_path); if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; `else requested_type = find_override_by_type(requested_type, full_inst_path); `endif
++  `ifdef OVS_UVM_DEBUG ovs_o = requested_type.create_object(name); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("object", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, ovs_chain); return ovs_o; end `else return requested_type.create_object(name); `endif
+ endfunction
+ function bit uvm_default_factory::is_type_name_registered (string type_name);
+   return (m_type_names.exists(type_name));
+@@ -6331,7 +6331,7 @@ function uvm_component uvm_default_factory::create_component_by_name (string req
+     inst_path = parent_inst_path;
+   end
+   m_override_info.delete();
+-  wrapper = find_override_by_name(requested_type_name, inst_path);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); `endif wrapper = find_override_by_name(requested_type_name, inst_path);
+   if (wrapper == null) begin
+     if(!m_type_names.exists(requested_type_name)) begin
+       uvm_report_warning("BDTYP",{"Cannot create a component of type '",
+@@ -6340,7 +6340,7 @@ function uvm_component uvm_default_factory::create_component_by_name (string req
+     end
+     wrapper = m_type_names[requested_type_name];
+   end
+-  return wrapper.create_component(name, parent);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_component ovs_o; if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; ovs_o = wrapper.create_component(name, parent); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("component", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); return ovs_o; end `else return wrapper.create_component(name, parent); `endif
+ endfunction
+ function uvm_component uvm_default_factory::create_component_by_type (uvm_object_wrapper requested_type,
+                                                             string parent_inst_path="",
+@@ -6356,8 +6356,8 @@ function uvm_component uvm_default_factory::create_component_by_type (uvm_object
+   else begin
+     full_inst_path = parent_inst_path;
+   end
+-  requested_type = find_override_by_type(requested_type, full_inst_path);
+-  return requested_type.create_component(name, parent);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; uvm_component ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); requested_type = find_override_by_type(requested_type, full_inst_path); if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; `else requested_type = find_override_by_type(requested_type, full_inst_path); `endif
++  `ifdef OVS_UVM_DEBUG ovs_o = requested_type.create_component(name, parent); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("component", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, ovs_chain); return ovs_o; end `else return requested_type.create_component(name, parent); `endif
+ endfunction
+ function uvm_object_wrapper uvm_default_factory::find_wrapper_by_name(string type_name);
+   uvm_object_wrapper wrapper = m_resolve_type_name(type_name);
+@@ -6416,7 +6416,7 @@ function uvm_object_wrapper uvm_default_factory::find_override_by_name (string r
+   end
+   if (lindex != null) begin
+     uvm_object_wrapper override = lindex.ovrd.m_type;
+-    lindex.used++;
++    lindex.used++; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.push_back(lindex); `endif
+     if (m_debug_pass) begin
+       lindex.selected = 1;
+     end
+@@ -6510,7 +6510,7 @@ function uvm_object_wrapper uvm_default_factory::m_find_override_by_type(uvm_obj
+   end
+   if (lindex != null) begin
+     uvm_object_wrapper override = lindex.ovrd.m_type;
+-    lindex.used++;
++    lindex.used++; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.push_back(lindex); `endif
+     if (m_debug_pass) begin
+       lindex.selected = 1;
+     end
+@@ -9203,7 +9203,7 @@ class uvm_config_db_default_implementation_t #(type T=int) extends uvm_config_db
+         inst_name = {cntxt.get_full_name(), ".", inst_name};
+       end
+     rq = rp.lookup_name(inst_name, field_name, uvm_resource#(T)::get_type(), 0);
+-    r = uvm_resource#(T)::get_highest_precedence(rq);
++    r = uvm_resource#(T)::get_highest_precedence(rq); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.config_db_access("get", cntxt.get_full_name(), inst_name, field_name, r, rq.size()); `endif
+     if(uvm_config_db_options::is_tracing())
+       begin
+         show_msg("CFGDB/GET", "Configuration","read", inst_name, field_name, cntxt, r);
+@@ -9345,7 +9345,7 @@ class uvm_config_db_default_implementation_t #(type T=int) extends uvm_config_db
+         precedence = cs.get_resource_pool_default_precedence();
+       end
+     rp.set_precedence(r, precedence);
+-    r.write(value, cntxt);
++    r.write(value, cntxt); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.config_db_access("set", cntxt.get_full_name(), inst_name, field_name, r, 0); `endif
+     rp.set_priority_name(r, uvm_resource_types::PRI_HIGH);
+     trigger_modified(inst_name, field_name);
+     if (p != null)
+@@ -15747,7 +15747,7 @@ class uvm_default_report_server extends uvm_report_server;
+   virtual function void execute_report_message(uvm_report_message report_message,
+                                                string composed_message);
+                                                process p = process::self();
+-    incr_severity_count(report_message.get_severity());
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.report_event(report_message); `endif incr_severity_count(report_message.get_severity());
+     incr_id_count(report_message.get_id());
+     if (record_all_messages) begin
+       report_message.set_action(report_message.get_action() | UVM_RM_RECORD);
+@@ -26520,7 +26520,7 @@ class uvm_analysis_port # (type T = int)
+     return "uvm_analysis_port";
+   endfunction
+   function void write (input T t);
+-    uvm_tlm_if_base # (T, T) tif;
++    uvm_tlm_if_base # (T, T) tif; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.analysis_write(get_full_name(), $typename(T), $sformatf("%p", t)); `endif
+     for (int i = 0; i < this.size(); i++) begin
+       tif = this.get_if (i);
+       if ( tif == null ) begin
+@@ -28118,7 +28118,7 @@ task uvm_sequencer_base::m_select_sequence(output uvm_sequence_request selected_
+       end
+     end while (selected_sequence == -1);
+     if (selected_sequence >= 0) begin
+-      selected_sequence_request = arb_sequence_q[selected_sequence];
++      selected_sequence_request = arb_sequence_q[selected_sequence]; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_select(this, selected_sequence_request, arb_sequence_q); `endif
+       m_set_arbitration_completed(selected_sequence_request.request_id);
+       arb_sequence_q.delete(selected_sequence);
+       m_update_lists();
+@@ -28398,7 +28398,7 @@ task uvm_sequencer_base::wait_for_grant(uvm_sequence_base sequence_ptr,
+   req_s.process_id = process::self();
+   arb_sequence_q.push_back(req_s);
+   m_update_lists();
+-  m_wait_for_arbitration_completed(req_s.request_id);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_request(this, sequence_ptr, req_s.request_id, item_priority, lock_request); `endif m_wait_for_arbitration_completed(req_s.request_id); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_grant(this, sequence_ptr, req_s.request_id); `endif
+   req_s.sequence_ptr.m_wait_for_grant_semaphore++;
+ endtask
+ task uvm_sequencer_base::wait_for_item_done(uvm_sequence_base sequence_ptr,
+@@ -28465,7 +28465,7 @@ task uvm_sequencer_base::m_lock_req(uvm_sequence_base sequence_ptr, bit lock);
+     m_update_lists();
+   end
+   grant_queued_locks();
+-  m_wait_for_arbitration_completed(new_req.request_id);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event(lock ? "lock_request" : "grab_request", this, sequence_ptr); `endif m_wait_for_arbitration_completed(new_req.request_id); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event(lock ? "lock_granted" : "grab_granted", this, sequence_ptr); `endif
+ endtask
+ function void uvm_sequencer_base::m_unlock_req(uvm_sequence_base sequence_ptr);
+   if (sequence_ptr == null) begin
+@@ -28477,7 +28477,7 @@ function void uvm_sequencer_base::m_unlock_req(uvm_sequence_base sequence_ptr);
+     int seqid=sequence_ptr.get_inst_id();
+     q=lock_list.find_first_index(item) with (item.get_inst_id() == seqid);
+     if(q.size()==1) begin
+-      lock_list.delete(q[0]);
++      lock_list.delete(q[0]); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event("release", this, sequence_ptr); `endif
+       grant_queued_locks();
+       m_update_lists();
+     end
+@@ -29254,7 +29254,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+       end
+     end
+     clear_response_queue();
+-    m_priority           = this_priority;
++    m_priority           = this_priority; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.seq_start(this, m_sequencer, parent_sequence, this_priority); `endif
+     if (m_sequencer != null) begin
+       int handle;
+       if (m_parent_sequence == null) begin
+@@ -29311,7 +29311,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+         #0;
+       end
+     join
+-    m_sequence_process = null;
++    m_sequence_process = null; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.seq_end(this); `endif
+     if (m_killing_process != null) begin
+       fork : kill_guard
+         begin
+@@ -29636,7 +29636,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+     if (set_priority < 0) begin
+       set_priority = get_priority();
+     end
+-    sequencer.wait_for_grant(this, set_priority);
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("request", this, item, sequencer); `endif sequencer.wait_for_grant(this, set_priority); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("grant", this, item, sequencer); `endif
+     if (sequencer.is_auto_item_recording_enabled()) begin
+       void'(sequencer.begin_tr(.tr(item), .stream_name(item.get_root_sequence_name()), .label("Transactions"),
+                                .parent_handle((m_tr_recorder == null) ? 0 : m_tr_recorder.get_handle())));
+@@ -29651,8 +29651,8 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+       uvm_report_fatal("STRITM", "sequence_item has null sequencer", UVM_NONE);
+     end
+     mid_do(item);
+-    sequencer.send_request(this, item);
+-    sequencer.wait_for_item_done(this, -1);
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("send", this, item, sequencer); `endif sequencer.send_request(this, item);
++    sequencer.wait_for_item_done(this, -1); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("done", this, item, sequencer); `endif
+     if (sequencer.is_auto_item_recording_enabled()) begin
+       sequencer.end_tr(item);
+     end
+@@ -46968,4 +46968,4 @@ endclass: uvm_reg_mem_hdl_paths_seq
+      uvm_report_fatal("UVM_HDL_POLLING",
+                       $sformatf("VPI access is disabled. Recompile without +define+UVM_HDL_NO_DPI"));
+   endfunction
+-endpackage
++`ifdef OVS_UVM_DEBUG `include "ovs_uvm_debug.svh" `endif endpackage
+diff --git a/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh b/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh
+index f7de231..3314157 100644
+--- a/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh
++++ b/test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh
+@@ -5874,7 +5874,7 @@ virtual class uvm_factory extends uvm_void;
+     function uvm_object_wrapper find_wrapper_by_name            (string type_name);
+   pure  virtual function void print (int all_types=1);
+ endclass
+-class uvm_default_factory extends uvm_factory;
++`ifdef OVS_UVM_DEBUG `include "ovs_uvm_hooks.svh" `endif class uvm_default_factory extends uvm_factory; `ifdef OVS_UVM_DEBUG function void m_ovs_state(ref uvm_factory_override tovr[$], ref uvm_factory_override iovr[$], ref string types[$]); tovr = m_type_overrides; iovr = m_inst_overrides; types.delete(); foreach (m_types[w]) types.push_back(w.get_type_name()); endfunction `endif
+   extern virtual function void register (uvm_object_wrapper obj);
+   extern virtual function
+       void set_inst_override_by_type (uvm_object_wrapper original_type,
+@@ -6101,12 +6101,12 @@ function void uvm_default_factory::set_type_override_by_type (uvm_object_wrapper
+              m_type_overrides[index].ovrd.m_type_name,"'"};
+       if (!replace) begin
+         msg = {msg, ".  Set 'replace' argument to replace the existing entry."};
+-        uvm_report_info("TPREGD", msg, UVM_MEDIUM);
++        uvm_report_info("TPREGD", msg, UVM_MEDIUM); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "kept", m_type_overrides[index].ovrd.m_type_name); `endif
+         return;
+       end
+       msg = {msg, ".  Replacing with override to produce type '",
+                   override_type.get_type_name(),"'."};
+-      uvm_report_info("TPREGR", msg, UVM_MEDIUM);
++      uvm_report_info("TPREGR", msg, UVM_MEDIUM); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "replaced", m_type_overrides[index].ovrd.m_type_name); `endif
+       replaced = 1;
+       m_type_overrides[index].orig.m_type = original_type;
+       m_type_overrides[index].orig.m_type_name = original_type.get_type_name();
+@@ -6125,7 +6125,7 @@ function void uvm_default_factory::set_type_override_by_type (uvm_object_wrapper
+                    .ovrd_type(override_type),
+                    .ovrd_type_name(override_type.get_type_name()),
+                    .replace(replace));
+-    m_type_overrides.push_front(override);
++    m_type_overrides.push_front(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "added", ""); `endif
+   end
+ endfunction
+ function void uvm_default_factory::set_type_override_by_name (string original_type_name,
+@@ -6141,7 +6141,7 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
+     override_type = m_type_names[override_type_name];
+   end
+   if (original_type_name == override_type_name) begin
+-    uvm_report_warning("TYPDUP", {"Requested and actual type name ",
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "identical", ""); `endif uvm_report_warning("TYPDUP", {"Requested and actual type name ",
+       " arguments are identical: ",original_type_name,". Ignoring this override."}, UVM_NONE);
+     return;
+   end
+@@ -6150,12 +6150,12 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
+     .requested_type(original_type),
+     .requested_type_name(original_type_name))) begin
+       if (!replace) begin
+-        uvm_report_info("TPREGD", {"Original type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
++        `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "kept", m_type_overrides[index].ovrd.m_type_name); `endif uvm_report_info("TPREGD", {"Original type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
+           "' already registered to produce '",m_type_overrides[index].ovrd.m_type_name,
+           "'.  Set 'replace' argument to replace the existing entry."}, UVM_MEDIUM);
+         return;
+       end
+-      uvm_report_info("TPREGR", {"Original object type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
++      `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "replaced", m_type_overrides[index].ovrd.m_type_name); `endif uvm_report_info("TPREGR", {"Original object type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
+         "' already registered to produce '",m_type_overrides[index].ovrd.m_type_name,
+         "'.  Replacing with override to produce type '",override_type_name,"'."}, UVM_MEDIUM);
+       replaced = 1;
+@@ -6178,7 +6178,7 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
+                    .ovrd_type_name(override_type_name),
+                    .replace(replace)
+                    );
+-    m_type_overrides.push_front(override);
++    m_type_overrides.push_front(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "added", ""); `endif
+   end
+ endfunction
+ function bit uvm_default_factory::check_inst_override_exists (uvm_object_wrapper original_type,
+@@ -6218,14 +6218,14 @@ function void uvm_default_factory::set_inst_override_by_type (uvm_object_wrapper
+                                  override_type,
+                                  override_type.get_type_name(),
+                                  full_inst_path)) begin
+-    return;
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "type", original_type.get_type_name(), override_type.get_type_name(), full_inst_path, 1, "duplicate", ""); `endif return;
+   end
+   override = new(.full_inst_path(full_inst_path),
+                  .orig_type(original_type),
+                  .orig_type_name(original_type.get_type_name()),
+                  .ovrd_type(override_type),
+                  .ovrd_type_name(override_type.get_type_name()));
+-  m_inst_overrides.push_back(override);
++  m_inst_overrides.push_back(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "type", original_type.get_type_name(), override_type.get_type_name(), full_inst_path, 1, "added", ""); `endif
+ endfunction
+ function void uvm_default_factory::set_inst_override_by_name (string original_type_name,
+                                                       string override_type_name,
+@@ -6252,9 +6252,9 @@ function void uvm_default_factory::set_inst_override_by_name (string original_ty
+                                  override_type,
+                                  override_type_name,
+                                  full_inst_path)) begin
+-    return;
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "name", original_type_name, override_type_name, full_inst_path, 1, "duplicate", ""); `endif return;
+   end
+-  m_inst_overrides.push_back(override);
++  m_inst_overrides.push_back(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "name", original_type_name, override_type_name, full_inst_path, 1, "added", ""); `endif
+ endfunction
+ function void uvm_default_factory::set_type_alias(string alias_type_name,
+                           uvm_object_wrapper original_type);
+@@ -6314,7 +6314,7 @@ function uvm_object uvm_default_factory::create_object_by_name (string requested
+     inst_path = parent_inst_path;
+   end
+   m_override_info.delete();
+-  wrapper = find_override_by_name(requested_type_name, inst_path);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); `endif wrapper = find_override_by_name(requested_type_name, inst_path);
+   if (wrapper==null) begin
+     wrapper = m_resolve_type_name_by_inst(requested_type_name,inst_path);
+     if(wrapper == null) begin
+@@ -6323,7 +6323,7 @@ function uvm_object uvm_default_factory::create_object_by_name (string requested
+       return null;
+     end
+   end
+-  return wrapper.create_object(name);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object ovs_o; if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; ovs_o = wrapper.create_object(name); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("object", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); return ovs_o; end `else return wrapper.create_object(name); `endif
+ endfunction
+ function uvm_object uvm_default_factory::create_object_by_type (uvm_object_wrapper requested_type,
+                                                         string parent_inst_path="",
+@@ -6338,8 +6338,8 @@ function uvm_object uvm_default_factory::create_object_by_type (uvm_object_wrapp
+   else begin
+     full_inst_path = parent_inst_path;
+   end
+-  requested_type = find_override_by_type(requested_type, full_inst_path);
+-  return requested_type.create_object(name);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; uvm_object ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); requested_type = find_override_by_type(requested_type, full_inst_path); if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; `else requested_type = find_override_by_type(requested_type, full_inst_path); `endif
++  `ifdef OVS_UVM_DEBUG ovs_o = requested_type.create_object(name); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("object", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, ovs_chain); return ovs_o; end `else return requested_type.create_object(name); `endif
+ endfunction
+ function bit uvm_default_factory::is_type_name_registered (string type_name);
+   return (m_type_names.exists(type_name));
+@@ -6363,7 +6363,7 @@ function uvm_component uvm_default_factory::create_component_by_name (string req
+     inst_path = parent_inst_path;
+   end
+   m_override_info.delete();
+-  wrapper = find_override_by_name(requested_type_name, inst_path);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); `endif wrapper = find_override_by_name(requested_type_name, inst_path);
+   if (wrapper == null) begin
+     if(!m_type_names.exists(requested_type_name)) begin
+       uvm_report_warning("BDTYP",{"Cannot create a component of type '",
+@@ -6372,7 +6372,7 @@ function uvm_component uvm_default_factory::create_component_by_name (string req
+     end
+     wrapper = m_type_names[requested_type_name];
+   end
+-  return wrapper.create_component(name, parent);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_component ovs_o; if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; ovs_o = wrapper.create_component(name, parent); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("component", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); return ovs_o; end `else return wrapper.create_component(name, parent); `endif
+ endfunction
+ function uvm_component uvm_default_factory::create_component_by_type (uvm_object_wrapper requested_type,
+                                                             string parent_inst_path="",
+@@ -6388,8 +6388,8 @@ function uvm_component uvm_default_factory::create_component_by_type (uvm_object
+   else begin
+     full_inst_path = parent_inst_path;
+   end
+-  requested_type = find_override_by_type(requested_type, full_inst_path);
+-  return requested_type.create_component(name, parent);
++  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; uvm_component ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); requested_type = find_override_by_type(requested_type, full_inst_path); if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; `else requested_type = find_override_by_type(requested_type, full_inst_path); `endif
++  `ifdef OVS_UVM_DEBUG ovs_o = requested_type.create_component(name, parent); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("component", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, ovs_chain); return ovs_o; end `else return requested_type.create_component(name, parent); `endif
+ endfunction
+ function uvm_object_wrapper uvm_default_factory::find_wrapper_by_name(string type_name);
+   uvm_object_wrapper wrapper = m_resolve_type_name(type_name);
+@@ -6448,7 +6448,7 @@ function uvm_object_wrapper uvm_default_factory::find_override_by_name (string r
+   end
+   if (lindex != null) begin
+     uvm_object_wrapper override = lindex.ovrd.m_type;
+-    lindex.used++;
++    lindex.used++; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.push_back(lindex); `endif
+     if (m_debug_pass) begin
+       lindex.selected = 1;
+     end
+@@ -6542,7 +6542,7 @@ function uvm_object_wrapper uvm_default_factory::m_find_override_by_type(uvm_obj
+   end
+   if (lindex != null) begin
+     uvm_object_wrapper override = lindex.ovrd.m_type;
+-    lindex.used++;
++    lindex.used++; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.push_back(lindex); `endif
+     if (m_debug_pass) begin
+       lindex.selected = 1;
+     end
+@@ -9235,7 +9235,7 @@ class uvm_config_db_default_implementation_t #(type T=int) extends uvm_config_db
+         inst_name = {cntxt.get_full_name(), ".", inst_name};
+       end
+     rq = rp.lookup_name(inst_name, field_name, uvm_resource#(T)::get_type(), 0);
+-    r = uvm_resource#(T)::get_highest_precedence(rq);
++    r = uvm_resource#(T)::get_highest_precedence(rq); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.config_db_access("get", cntxt.get_full_name(), inst_name, field_name, r, rq.size()); `endif
+     if(uvm_config_db_options::is_tracing())
+       begin
+         show_msg("CFGDB/GET", "Configuration","read", inst_name, field_name, cntxt, r);
+@@ -9377,7 +9377,7 @@ class uvm_config_db_default_implementation_t #(type T=int) extends uvm_config_db
+         precedence = cs.get_resource_pool_default_precedence();
+       end
+     rp.set_precedence(r, precedence);
+-    r.write(value, cntxt);
++    r.write(value, cntxt); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.config_db_access("set", cntxt.get_full_name(), inst_name, field_name, r, 0); `endif
+     rp.set_priority_name(r, uvm_resource_types::PRI_HIGH);
+     trigger_modified(inst_name, field_name);
+     if (p != null)
+@@ -15779,7 +15779,7 @@ class uvm_default_report_server extends uvm_report_server;
+   virtual function void execute_report_message(uvm_report_message report_message,
+                                                string composed_message);
+                                                process p = process::self();
+-    incr_severity_count(report_message.get_severity());
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.report_event(report_message); `endif incr_severity_count(report_message.get_severity());
+     incr_id_count(report_message.get_id());
+     if (record_all_messages) begin
+       report_message.set_action(report_message.get_action() | UVM_RM_RECORD);
+@@ -26530,7 +26530,7 @@ class uvm_analysis_port # (type T = int)
+     return "uvm_analysis_port";
+   endfunction
+   function void write (input T t);
+-    uvm_tlm_if_base # (T, T) tif;
++    uvm_tlm_if_base # (T, T) tif; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.analysis_write(get_full_name(), $typename(T), $sformatf("%p", t)); `endif
+     for (int i = 0; i < this.size(); i++) begin
+       tif = this.get_if (i);
+       if ( tif == null ) begin
+@@ -28128,7 +28128,7 @@ task uvm_sequencer_base::m_select_sequence(output uvm_sequence_request selected_
+       end
+     end while (selected_sequence == -1);
+     if (selected_sequence >= 0) begin
+-      selected_sequence_request = arb_sequence_q[selected_sequence];
++      selected_sequence_request = arb_sequence_q[selected_sequence]; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_select(this, selected_sequence_request, arb_sequence_q); `endif
+       m_set_arbitration_completed(selected_sequence_request.request_id);
+       arb_sequence_q.delete(selected_sequence);
+       m_update_lists();
+@@ -28408,7 +28408,7 @@ task uvm_sequencer_base::wait_for_grant(uvm_sequence_base sequence_ptr,
+   req_s.process_id = process::self();
+   arb_sequence_q.push_back(req_s);
+   m_update_lists();
+-  m_wait_for_arbitration_completed(req_s.request_id);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_request(this, sequence_ptr, req_s.request_id, item_priority, lock_request); `endif m_wait_for_arbitration_completed(req_s.request_id); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_grant(this, sequence_ptr, req_s.request_id); `endif
+   req_s.sequence_ptr.m_wait_for_grant_semaphore++;
+ endtask
+ task uvm_sequencer_base::wait_for_item_done(uvm_sequence_base sequence_ptr,
+@@ -28475,7 +28475,7 @@ task uvm_sequencer_base::m_lock_req(uvm_sequence_base sequence_ptr, bit lock);
+     m_update_lists();
+   end
+   grant_queued_locks();
+-  m_wait_for_arbitration_completed(new_req.request_id);
++  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event(lock ? "lock_request" : "grab_request", this, sequence_ptr); `endif m_wait_for_arbitration_completed(new_req.request_id); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event(lock ? "lock_granted" : "grab_granted", this, sequence_ptr); `endif
+ endtask
+ function void uvm_sequencer_base::m_unlock_req(uvm_sequence_base sequence_ptr);
+   if (sequence_ptr == null) begin
+@@ -28487,7 +28487,7 @@ function void uvm_sequencer_base::m_unlock_req(uvm_sequence_base sequence_ptr);
+     int seqid=sequence_ptr.get_inst_id();
+     q=lock_list.find_first_index(item) with (item.get_inst_id() == seqid);
+     if(q.size()==1) begin
+-      lock_list.delete(q[0]);
++      lock_list.delete(q[0]); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event("release", this, sequence_ptr); `endif
+       grant_queued_locks();
+       m_update_lists();
+     end
+@@ -29264,7 +29264,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+       end
+     end
+     clear_response_queue();
+-    m_priority           = this_priority;
++    m_priority           = this_priority; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.seq_start(this, m_sequencer, parent_sequence, this_priority); `endif
+     if (m_sequencer != null) begin
+       int handle;
+       if (m_parent_sequence == null) begin
+@@ -29321,7 +29321,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+         #0;
+       end
+     join
+-    m_sequence_process = null;
++    m_sequence_process = null; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.seq_end(this); `endif
+     if (m_killing_process != null) begin
+       fork : kill_guard
+         begin
+@@ -29646,7 +29646,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+     if (set_priority < 0) begin
+       set_priority = get_priority();
+     end
+-    sequencer.wait_for_grant(this, set_priority);
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("request", this, item, sequencer); `endif sequencer.wait_for_grant(this, set_priority); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("grant", this, item, sequencer); `endif
+     if (sequencer.is_auto_item_recording_enabled()) begin
+       void'(sequencer.begin_tr(.tr(item), .stream_name(item.get_root_sequence_name()), .label("Transactions"),
+                                .parent_handle((m_tr_recorder == null) ? 0 : m_tr_recorder.get_handle())));
+@@ -29661,8 +29661,8 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
+       uvm_report_fatal("STRITM", "sequence_item has null sequencer", UVM_NONE);
+     end
+     mid_do(item);
+-    sequencer.send_request(this, item);
+-    sequencer.wait_for_item_done(this, -1);
++    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("send", this, item, sequencer); `endif sequencer.send_request(this, item);
++    sequencer.wait_for_item_done(this, -1); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("done", this, item, sequencer); `endif
+     if (sequencer.is_auto_item_recording_enabled()) begin
+       sequencer.end_tr(item);
+     end
+@@ -46978,4 +46978,4 @@ endclass: uvm_reg_mem_hdl_paths_seq
+      uvm_report_fatal("UVM_HDL_POLLING",
+                       $sformatf("VPI access is disabled. Recompile without +define+UVM_HDL_NO_DPI"));
+   endfunction
+-endpackage
++`ifdef OVS_UVM_DEBUG `include "ovs_uvm_debug.svh" `endif endpackage
+-- 
+2.53.0
+
