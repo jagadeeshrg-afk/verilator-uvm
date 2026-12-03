@@ -5842,7 +5842,7 @@ virtual class uvm_factory extends uvm_void;
     function uvm_object_wrapper find_wrapper_by_name            (string type_name);
   pure  virtual function void print (int all_types=1);
 endclass
-class uvm_default_factory extends uvm_factory;
+`ifdef OVS_UVM_DEBUG `include "ovs_uvm_hooks.svh" `endif class uvm_default_factory extends uvm_factory; `ifdef OVS_UVM_DEBUG function void m_ovs_state(ref uvm_factory_override tovr[$], ref uvm_factory_override iovr[$], ref string types[$]); tovr = m_type_overrides; iovr = m_inst_overrides; types.delete(); foreach (m_types[w]) types.push_back(w.get_type_name()); endfunction `endif
   extern virtual function void register (uvm_object_wrapper obj);
   extern virtual function
       void set_inst_override_by_type (uvm_object_wrapper original_type,
@@ -6069,12 +6069,12 @@ function void uvm_default_factory::set_type_override_by_type (uvm_object_wrapper
              m_type_overrides[index].ovrd.m_type_name,"'"};
       if (!replace) begin
         msg = {msg, ".  Set 'replace' argument to replace the existing entry."};
-        uvm_report_info("TPREGD", msg, UVM_MEDIUM);
+        uvm_report_info("TPREGD", msg, UVM_MEDIUM); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "kept", m_type_overrides[index].ovrd.m_type_name); `endif
         return;
       end
       msg = {msg, ".  Replacing with override to produce type '",
                   override_type.get_type_name(),"'."};
-      uvm_report_info("TPREGR", msg, UVM_MEDIUM);
+      uvm_report_info("TPREGR", msg, UVM_MEDIUM); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "replaced", m_type_overrides[index].ovrd.m_type_name); `endif
       replaced = 1;
       m_type_overrides[index].orig.m_type = original_type;
       m_type_overrides[index].orig.m_type_name = original_type.get_type_name();
@@ -6093,7 +6093,7 @@ function void uvm_default_factory::set_type_override_by_type (uvm_object_wrapper
                    .ovrd_type(override_type),
                    .ovrd_type_name(override_type.get_type_name()),
                    .replace(replace));
-    m_type_overrides.push_front(override);
+    m_type_overrides.push_front(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "type", original_type.get_type_name(), override_type.get_type_name(), "", replace, "added", ""); `endif
   end
 endfunction
 function void uvm_default_factory::set_type_override_by_name (string original_type_name,
@@ -6109,7 +6109,7 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
     override_type = m_type_names[override_type_name];
   end
   if (original_type_name == override_type_name) begin
-    uvm_report_warning("TYPDUP", {"Requested and actual type name ",
+    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "identical", ""); `endif uvm_report_warning("TYPDUP", {"Requested and actual type name ",
       " arguments are identical: ",original_type_name,". Ignoring this override."}, UVM_NONE);
     return;
   end
@@ -6118,12 +6118,12 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
     .requested_type(original_type),
     .requested_type_name(original_type_name))) begin
       if (!replace) begin
-        uvm_report_info("TPREGD", {"Original type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
+        `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "kept", m_type_overrides[index].ovrd.m_type_name); `endif uvm_report_info("TPREGD", {"Original type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
           "' already registered to produce '",m_type_overrides[index].ovrd.m_type_name,
           "'.  Set 'replace' argument to replace the existing entry."}, UVM_MEDIUM);
         return;
       end
-      uvm_report_info("TPREGR", {"Original object type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
+      `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "replaced", m_type_overrides[index].ovrd.m_type_name); `endif uvm_report_info("TPREGR", {"Original object type '",original_type_name, "'/'",m_type_overrides[index].orig.m_type_name,
         "' already registered to produce '",m_type_overrides[index].ovrd.m_type_name,
         "'.  Replacing with override to produce type '",override_type_name,"'."}, UVM_MEDIUM);
       replaced = 1;
@@ -6146,7 +6146,7 @@ function void uvm_default_factory::set_type_override_by_name (string original_ty
                    .ovrd_type_name(override_type_name),
                    .replace(replace)
                    );
-    m_type_overrides.push_front(override);
+    m_type_overrides.push_front(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("type", "name", original_type_name, override_type_name, "", replace, "added", ""); `endif
   end
 endfunction
 function bit uvm_default_factory::check_inst_override_exists (uvm_object_wrapper original_type,
@@ -6186,14 +6186,14 @@ function void uvm_default_factory::set_inst_override_by_type (uvm_object_wrapper
                                  override_type,
                                  override_type.get_type_name(),
                                  full_inst_path)) begin
-    return;
+    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "type", original_type.get_type_name(), override_type.get_type_name(), full_inst_path, 1, "duplicate", ""); `endif return;
   end
   override = new(.full_inst_path(full_inst_path),
                  .orig_type(original_type),
                  .orig_type_name(original_type.get_type_name()),
                  .ovrd_type(override_type),
                  .ovrd_type_name(override_type.get_type_name()));
-  m_inst_overrides.push_back(override);
+  m_inst_overrides.push_back(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "type", original_type.get_type_name(), override_type.get_type_name(), full_inst_path, 1, "added", ""); `endif
 endfunction
 function void uvm_default_factory::set_inst_override_by_name (string original_type_name,
                                                       string override_type_name,
@@ -6220,9 +6220,9 @@ function void uvm_default_factory::set_inst_override_by_name (string original_ty
                                  override_type,
                                  override_type_name,
                                  full_inst_path)) begin
-    return;
+    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "name", original_type_name, override_type_name, full_inst_path, 1, "duplicate", ""); `endif return;
   end
-  m_inst_overrides.push_back(override);
+  m_inst_overrides.push_back(override); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_override("inst", "name", original_type_name, override_type_name, full_inst_path, 1, "added", ""); `endif
 endfunction
 function void uvm_default_factory::set_type_alias(string alias_type_name,
                           uvm_object_wrapper original_type);
@@ -6282,7 +6282,7 @@ function uvm_object uvm_default_factory::create_object_by_name (string requested
     inst_path = parent_inst_path;
   end
   m_override_info.delete();
-  wrapper = find_override_by_name(requested_type_name, inst_path);
+  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); `endif wrapper = find_override_by_name(requested_type_name, inst_path);
   if (wrapper==null) begin
     wrapper = m_resolve_type_name_by_inst(requested_type_name,inst_path);
     if(wrapper == null) begin
@@ -6291,7 +6291,7 @@ function uvm_object uvm_default_factory::create_object_by_name (string requested
       return null;
     end
   end
-  return wrapper.create_object(name);
+  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object ovs_o; if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; ovs_o = wrapper.create_object(name); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("object", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); return ovs_o; end `else return wrapper.create_object(name); `endif
 endfunction
 function uvm_object uvm_default_factory::create_object_by_type (uvm_object_wrapper requested_type,
                                                         string parent_inst_path="",
@@ -6306,8 +6306,8 @@ function uvm_object uvm_default_factory::create_object_by_type (uvm_object_wrapp
   else begin
     full_inst_path = parent_inst_path;
   end
-  requested_type = find_override_by_type(requested_type, full_inst_path);
-  return requested_type.create_object(name);
+  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; uvm_object ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); requested_type = find_override_by_type(requested_type, full_inst_path); if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; `else requested_type = find_override_by_type(requested_type, full_inst_path); `endif
+  `ifdef OVS_UVM_DEBUG ovs_o = requested_type.create_object(name); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("object", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, ovs_chain); return ovs_o; end `else return requested_type.create_object(name); `endif
 endfunction
 function bit uvm_default_factory::is_type_name_registered (string type_name);
   return (m_type_names.exists(type_name));
@@ -6331,7 +6331,7 @@ function uvm_component uvm_default_factory::create_component_by_name (string req
     inst_path = parent_inst_path;
   end
   m_override_info.delete();
-  wrapper = find_override_by_name(requested_type_name, inst_path);
+  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); `endif wrapper = find_override_by_name(requested_type_name, inst_path);
   if (wrapper == null) begin
     if(!m_type_names.exists(requested_type_name)) begin
       uvm_report_warning("BDTYP",{"Cannot create a component of type '",
@@ -6340,7 +6340,7 @@ function uvm_component uvm_default_factory::create_component_by_name (string req
     end
     wrapper = m_type_names[requested_type_name];
   end
-  return wrapper.create_component(name, parent);
+  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_component ovs_o; if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; ovs_o = wrapper.create_component(name, parent); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("component", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); return ovs_o; end `else return wrapper.create_component(name, parent); `endif
 endfunction
 function uvm_component uvm_default_factory::create_component_by_type (uvm_object_wrapper requested_type,
                                                             string parent_inst_path="",
@@ -6356,8 +6356,8 @@ function uvm_component uvm_default_factory::create_component_by_type (uvm_object
   else begin
     full_inst_path = parent_inst_path;
   end
-  requested_type = find_override_by_type(requested_type, full_inst_path);
-  return requested_type.create_component(name, parent);
+  `ifdef OVS_UVM_DEBUG begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; uvm_component ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); requested_type = find_override_by_type(requested_type, full_inst_path); if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail; `else requested_type = find_override_by_type(requested_type, full_inst_path); `endif
+  `ifdef OVS_UVM_DEBUG ovs_o = requested_type.create_component(name, parent); if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.factory_create("component", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, ovs_chain); return ovs_o; end `else return requested_type.create_component(name, parent); `endif
 endfunction
 function uvm_object_wrapper uvm_default_factory::find_wrapper_by_name(string type_name);
   uvm_object_wrapper wrapper = m_resolve_type_name(type_name);
@@ -6416,7 +6416,7 @@ function uvm_object_wrapper uvm_default_factory::find_override_by_name (string r
   end
   if (lindex != null) begin
     uvm_object_wrapper override = lindex.ovrd.m_type;
-    lindex.used++;
+    lindex.used++; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.push_back(lindex); `endif
     if (m_debug_pass) begin
       lindex.selected = 1;
     end
@@ -6510,7 +6510,7 @@ function uvm_object_wrapper uvm_default_factory::m_find_override_by_type(uvm_obj
   end
   if (lindex != null) begin
     uvm_object_wrapper override = lindex.ovrd.m_type;
-    lindex.used++;
+    lindex.used++; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.push_back(lindex); `endif
     if (m_debug_pass) begin
       lindex.selected = 1;
     end
@@ -9203,7 +9203,7 @@ class uvm_config_db_default_implementation_t #(type T=int) extends uvm_config_db
         inst_name = {cntxt.get_full_name(), ".", inst_name};
       end
     rq = rp.lookup_name(inst_name, field_name, uvm_resource#(T)::get_type(), 0);
-    r = uvm_resource#(T)::get_highest_precedence(rq);
+    r = uvm_resource#(T)::get_highest_precedence(rq); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.config_db_access("get", cntxt.get_full_name(), inst_name, field_name, r, rq.size()); `endif
     if(uvm_config_db_options::is_tracing())
       begin
         show_msg("CFGDB/GET", "Configuration","read", inst_name, field_name, cntxt, r);
@@ -9345,7 +9345,7 @@ class uvm_config_db_default_implementation_t #(type T=int) extends uvm_config_db
         precedence = cs.get_resource_pool_default_precedence();
       end
     rp.set_precedence(r, precedence);
-    r.write(value, cntxt);
+    r.write(value, cntxt); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.config_db_access("set", cntxt.get_full_name(), inst_name, field_name, r, 0); `endif
     rp.set_priority_name(r, uvm_resource_types::PRI_HIGH);
     trigger_modified(inst_name, field_name);
     if (p != null)
@@ -15747,7 +15747,7 @@ class uvm_default_report_server extends uvm_report_server;
   virtual function void execute_report_message(uvm_report_message report_message,
                                                string composed_message);
                                                process p = process::self();
-    incr_severity_count(report_message.get_severity());
+    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.report_event(report_message); `endif incr_severity_count(report_message.get_severity());
     incr_id_count(report_message.get_id());
     if (record_all_messages) begin
       report_message.set_action(report_message.get_action() | UVM_RM_RECORD);
@@ -26520,7 +26520,7 @@ class uvm_analysis_port # (type T = int)
     return "uvm_analysis_port";
   endfunction
   function void write (input T t);
-    uvm_tlm_if_base # (T, T) tif;
+    uvm_tlm_if_base # (T, T) tif; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.analysis_write(get_full_name(), $typename(T), $sformatf("%p", t)); `endif
     for (int i = 0; i < this.size(); i++) begin
       tif = this.get_if (i);
       if ( tif == null ) begin
@@ -28118,7 +28118,7 @@ task uvm_sequencer_base::m_select_sequence(output uvm_sequence_request selected_
       end
     end while (selected_sequence == -1);
     if (selected_sequence >= 0) begin
-      selected_sequence_request = arb_sequence_q[selected_sequence];
+      selected_sequence_request = arb_sequence_q[selected_sequence]; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_select(this, selected_sequence_request, arb_sequence_q); `endif
       m_set_arbitration_completed(selected_sequence_request.request_id);
       arb_sequence_q.delete(selected_sequence);
       m_update_lists();
@@ -28398,7 +28398,7 @@ task uvm_sequencer_base::wait_for_grant(uvm_sequence_base sequence_ptr,
   req_s.process_id = process::self();
   arb_sequence_q.push_back(req_s);
   m_update_lists();
-  m_wait_for_arbitration_completed(req_s.request_id);
+  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_request(this, sequence_ptr, req_s.request_id, item_priority, lock_request); `endif m_wait_for_arbitration_completed(req_s.request_id); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.arb_grant(this, sequence_ptr, req_s.request_id); `endif
   req_s.sequence_ptr.m_wait_for_grant_semaphore++;
 endtask
 task uvm_sequencer_base::wait_for_item_done(uvm_sequence_base sequence_ptr,
@@ -28465,7 +28465,7 @@ task uvm_sequencer_base::m_lock_req(uvm_sequence_base sequence_ptr, bit lock);
     m_update_lists();
   end
   grant_queued_locks();
-  m_wait_for_arbitration_completed(new_req.request_id);
+  `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event(lock ? "lock_request" : "grab_request", this, sequence_ptr); `endif m_wait_for_arbitration_completed(new_req.request_id); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event(lock ? "lock_granted" : "grab_granted", this, sequence_ptr); `endif
 endtask
 function void uvm_sequencer_base::m_unlock_req(uvm_sequence_base sequence_ptr);
   if (sequence_ptr == null) begin
@@ -28477,7 +28477,7 @@ function void uvm_sequencer_base::m_unlock_req(uvm_sequence_base sequence_ptr);
     int seqid=sequence_ptr.get_inst_id();
     q=lock_list.find_first_index(item) with (item.get_inst_id() == seqid);
     if(q.size()==1) begin
-      lock_list.delete(q[0]);
+      lock_list.delete(q[0]); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.lock_event("release", this, sequence_ptr); `endif
       grant_queued_locks();
       m_update_lists();
     end
@@ -29254,7 +29254,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
       end
     end
     clear_response_queue();
-    m_priority           = this_priority;
+    m_priority           = this_priority; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.seq_start(this, m_sequencer, parent_sequence, this_priority); `endif
     if (m_sequencer != null) begin
       int handle;
       if (m_parent_sequence == null) begin
@@ -29311,7 +29311,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
         #0;
       end
     join
-    m_sequence_process = null;
+    m_sequence_process = null; `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.seq_end(this); `endif
     if (m_killing_process != null) begin
       fork : kill_guard
         begin
@@ -29636,7 +29636,7 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
     if (set_priority < 0) begin
       set_priority = get_priority();
     end
-    sequencer.wait_for_grant(this, set_priority);
+    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("request", this, item, sequencer); `endif sequencer.wait_for_grant(this, set_priority); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("grant", this, item, sequencer); `endif
     if (sequencer.is_auto_item_recording_enabled()) begin
       void'(sequencer.begin_tr(.tr(item), .stream_name(item.get_root_sequence_name()), .label("Transactions"),
                                .parent_handle((m_tr_recorder == null) ? 0 : m_tr_recorder.get_handle())));
@@ -29651,8 +29651,8 @@ virtual class uvm_sequence_base extends uvm_sequence_item;
       uvm_report_fatal("STRITM", "sequence_item has null sequencer", UVM_NONE);
     end
     mid_do(item);
-    sequencer.send_request(this, item);
-    sequencer.wait_for_item_done(this, -1);
+    `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("send", this, item, sequencer); `endif sequencer.send_request(this, item);
+    sequencer.wait_for_item_done(this, -1); `ifdef OVS_UVM_DEBUG if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.item_event("done", this, item, sequencer); `endif
     if (sequencer.is_auto_item_recording_enabled()) begin
       sequencer.end_tr(item);
     end
@@ -46968,4 +46968,4 @@ endclass: uvm_reg_mem_hdl_paths_seq
      uvm_report_fatal("UVM_HDL_POLLING",
                       $sformatf("VPI access is disabled. Recompile without +define+UVM_HDL_NO_DPI"));
   endfunction
-endpackage
+`ifdef OVS_UVM_DEBUG `include "ovs_uvm_debug.svh" `endif endpackage

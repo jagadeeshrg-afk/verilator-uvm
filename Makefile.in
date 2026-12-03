@@ -264,6 +264,7 @@ VL_INST_INC_SRCDIR_FILES = \
   include/*.[chv]* \
   include/*.vlt \
   include/*.sv \
+  include/*.svh \
   include/fstcpp/*.[chv]* \
   include/vltstd/*.[chv]* \
 

@@ -2314,6 +2314,31 @@ Summary:
    name matches, will suppress the :option:`UNUSED` warning. Defaults to
    "\*unused\*". Setting it to "" disables matching.
 
+.. option:: --uvm-debug
+
+   Experimental. Records UVM run-time data for debugging: every factory
+   creation with the requested type, the type produced and the chain of
+   overrides that produced it; every override set, with conflicts (replaced,
+   kept because replace=0, duplicate, set after the original type was already
+   created, shadowed, never used, chains and loops); the component topology
+   with ports and their connections; phase and objection activity; sequences
+   with their parent/child tree, item requests, grants and completions;
+   sequencer arbitration decisions with the waiting queue, locks and grabs;
+   configuration and resource database contents, sets, gets and lookups;
+   report messages; and analysis port transactions.
+
+   The option defines ``OVS_UVM_DEBUG`` and adds
+   :file:`$VERILATOR_ROOT/include` to the include path. The UVM 2020.3.2
+   packages in :file:`test_regress/t/uvm` carry the hooks; another
+   single-file UVM package can be prepared with
+   :file:`nodist/ovs_uvm_instrument`. Without the option the hooks are
+   compiled out.
+
+   The data is written to :file:`ovs_uvm_debug.jsonl`, one JSON object per
+   line, or to the file given by ``+OVS_UVM_DEBUG_FILE=<path>`` at run time;
+   ``+OVS_UVM_DEBUG=0`` turns the capture off. Factory conflicts are also
+   printed at the end of the run.
+
 .. option:: -V
 
    Shows the verbose version, including configuration information compiled

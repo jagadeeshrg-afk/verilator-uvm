@@ -1948,6 +1948,12 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
     DECL_OPTION("-unroll-limit", Set, &m_unrollLimit);
     DECL_OPTION("-unroll-stmts", Set, &m_unrollStmts).undocumented();  // Optimization tweak
     DECL_OPTION("-unused-regexp", Set, &m_unusedRegexp);
+    DECL_OPTION("-uvm-debug", CbCall, [this]() {
+        // OVS: the instrumented uvm_pkg captures UVM debug data when OVS_UVM_DEBUG is set;
+        // its implementation is include/ovs_uvm_debug.svh
+        addDefine("OVS_UVM_DEBUG", false);
+        addIncDirFallback(V3Os::filenameJoin(getenvVERILATOR_ROOT(), "include"));
+    });
 
     DECL_OPTION("-V", CbCall, [this]() {
         showVersion(true);

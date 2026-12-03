@@ -612,6 +612,7 @@ detailed descriptions of these arguments.
     --unroll-limit <loops>      Maximum loop iterations before assuming infinite loop
     --unroll-stmts <stmts>      Tune maximum loop body size
     --unused-regexp <regexp>    Tune UNUSED lint signals
+    --uvm-debug                 Record UVM run-time data for debugging (experimental)
      -V                         Verbose version and config
      -v <filename>              Verilog library
     --valgrind                  Run Verilator under valgrind

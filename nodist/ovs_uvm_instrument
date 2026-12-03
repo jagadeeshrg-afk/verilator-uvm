@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+# pylint: disable=C0103,C0114,C0115,C0116,C0209,R0912,R0914,R0915
+######################################################################
+#
+# This program is free software; you can redistribute it and/or modify it
+# under the terms of either the GNU Lesser General Public License Version 3
+# or the Perl Artistic License Version 2.0.
+# SPDX-FileCopyrightText: 2026-2026 Wilson Snyder
+# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
+#
+######################################################################
+"""Insert the OVS UVM debug hooks into a single-file UVM package.
+
+The input is a concatenated UVM 2020.3.x package such as
+test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh.  Each hook is guarded
+by `ifdef OVS_UVM_DEBUG and written on the line of the statement it
+precedes or follows, so no line moves.  Messages that quote uvm_pkg line
+numbers stay the same, and without the define (verilator --uvm-debug sets
+it) the package is unchanged.
+
+Every edit names the function, task or class it belongs to and the exact
+statement it attaches to; the script stops without writing anything if a
+statement is missing or not unique, so a different UVM release fails loudly
+instead of being half instrumented."""
+
+import argparse
+import re
+import sys
+
+MARK = 'OVS_UVM_DEBUG'
+H = 'if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.'
+
+
+def hook(call):
+    return '`ifdef ' + MARK + ' ' + H + call + '; `endif'
+
+
+def guarded(debug, plain):
+    """Debug text when the define is set, the original text otherwise."""
+    return '`ifdef ' + MARK + ' ' + debug + ' `else ' + plain + ' `endif'
+
+
+FACTORY_STATE = ('function void m_ovs_state(ref uvm_factory_override tovr[$], '
+                 'ref uvm_factory_override iovr[$], ref string types[$]); '
+                 'tovr = m_type_overrides; iovr = m_inst_overrides; types.delete(); '
+                 'foreach (m_types[w]) types.push_back(w.get_type_name()); endfunction')
+
+END_TF = r'^\s*end(task|function)\b'
+END_CLASS = r'^\s*endclass\b'
+
+
+# The override chain of a creation: the lookups (find_override_by_type and
+# find_override_by_name, which recurse through each other) mark the override
+# they select with "lindex.used++"; a hook there appends it to the trail,
+# which the create functions clear before their lookup and read right after
+# it, before the constructor can run another creation.
+TRAIL_CLEAR = hook('m_trail.delete()')
+TRAIL_TAKE = 'if (uvm_ovs_hooks::m_inst != null) ovs_chain = uvm_ovs_hooks::m_inst.m_trail;'
+
+
+def by_type_create(what, create):
+    """create_object_by_type / create_component_by_type: the same lookup, with
+    the override chain taken from the trail; create; report."""
+    var = 'uvm_object' if what == 'object' else 'uvm_component'
+    return [
+        (r'^\s*requested_type = find_override_by_type\(requested_type, full_inst_path\);$',
+         'replace', lambda code: guarded(
+             'begin uvm_factory_override ovs_chain[$]; uvm_object_wrapper ovs_req = requested_type; '
+             + var + ' ovs_o; if (uvm_ovs_hooks::m_inst != null) uvm_ovs_hooks::m_inst.m_trail.delete(); '
+             + code.strip() + ' ' + TRAIL_TAKE, code)),
+        (r'^\s*return requested_type\.' + re.escape(create) + r';$', 'replace',
+         lambda code: guarded(
+             'ovs_o = requested_type.' + create + '; ' + H + 'factory_create("' + what +
+             '", "type", ovs_req.get_type_name(), full_inst_path, requested_type, ovs_o, '
+             'ovs_chain); return ovs_o; end', code)),
+    ]
+
+
+def by_name_create(what, create):
+    var = 'uvm_object' if what == 'object' else 'uvm_component'
+    return [
+        (r'^\s*wrapper = find_override_by_name\(requested_type_name, inst_path\);$', 'prepend',
+         TRAIL_CLEAR),
+        (r'^\s*return wrapper\.' + re.escape(create) + r';$', 'replace', lambda code: guarded(
+            'begin uvm_factory_override ovs_chain[$]; ' + var + ' ovs_o; ' + TRAIL_TAKE +
+            ' ovs_o = wrapper.' + create + '; ' + H + 'factory_create("' + what +
+            '", "name", requested_type_name, inst_path, wrapper, ovs_o, ovs_chain); '
+            'return ovs_o; end', code)),
+    ]
+
+
+TRAIL_STEP = [(r'^\s*lindex\.used\+\+;$', 'append', hook('m_trail.push_back(lindex)'))]
+
+
+def type_override(how):
+    if how == 'type':
+        orig, ovrd = 'original_type.get_type_name()', 'override_type.get_type_name()'
+        kept = r'^\s*uvm_report_info\("TPREGD", msg, UVM_MEDIUM\);$'
+        repl = r'^\s*uvm_report_info\("TPREGR", msg, UVM_MEDIUM\);$'
+        where = 'append'
+    else:
+        orig, ovrd = 'original_type_name', 'override_type_name'
+        kept = r'^\s*uvm_report_info\("TPREGD", \{"Original type \'",original_type_name,'
+        repl = r'^\s*uvm_report_info\("TPREGR", \{"Original object type \'",original_type_name,'
+        where = 'prepend'
+    args = '"type", "' + how + '", ' + orig + ', ' + ovrd + ', "", replace, '
+    prev = 'm_type_overrides[index].ovrd.m_type_name'
+    edits = [
+        (kept, where, hook('factory_override(' + args + '"kept", ' + prev + ')')),
+        (repl, where, hook('factory_override(' + args + '"replaced", ' + prev + ')')),
+        (r'^\s*m_type_overrides\.push_front\(override\);$', 'append',
+         hook('factory_override(' + args + '"added", "")')),
+    ]
+    if how == 'name':
+        edits.append((r'^\s*uvm_report_warning\("TYPDUP", \{"Requested and actual type name ",$',
+                      'prepend', hook('factory_override(' + args + '"identical", "")')))
+    return edits
+
+
+def inst_override(how):
+    if how == 'type':
+        orig, ovrd = 'original_type.get_type_name()', 'override_type.get_type_name()'
+    else:
+        orig, ovrd = 'original_type_name', 'override_type_name'
+    args = '"inst", "' + how + '", ' + orig + ', ' + ovrd + ', full_inst_path, 1, '
+    return [
+        (r'^\s*return;$', 'prepend', hook('factory_override(' + args + '"duplicate", "")')),
+        (r'^\s*m_inst_overrides\.push_back\(override\);$', 'append',
+         hook('factory_override(' + args + '"added", "")')),
+    ]
+
+
+# (description, scope start regex or None for the whole file, scope end regex,
+#  [(statement regex, action, text or function of the statement's code)])
+EDITS = [
+    ('hook class and factory state accessor', None, None, [
+        (r'^class uvm_default_factory extends uvm_factory;$', 'replace',
+         lambda code: '`ifdef ' + MARK + ' `include "ovs_uvm_hooks.svh" `endif ' + code + ' `ifdef ' +
+         MARK + ' ' + FACTORY_STATE + ' `endif'),
+    ]),
+    ('create_object_by_type', r'^function uvm_object uvm_default_factory::create_object_by_type\b',
+     END_TF, by_type_create('object', 'create_object(name)')),
+    ('create_component_by_type',
+     r'^function uvm_component uvm_default_factory::create_component_by_type\b', END_TF,
+     by_type_create('component', 'create_component(name, parent)')),
+    ('create_object_by_name', r'^function uvm_object uvm_default_factory::create_object_by_name\b',
+     END_TF, by_name_create('object', 'create_object(name)')),
+    ('create_component_by_name',
+     r'^function uvm_component uvm_default_factory::create_component_by_name\b', END_TF,
+     by_name_create('component', 'create_component(name, parent)')),
+    ('find_override_by_name',
+     r'^function uvm_object_wrapper uvm_default_factory::find_override_by_name\b', END_TF,
+     TRAIL_STEP),
+    ('m_find_override_by_type',
+     r'^function uvm_object_wrapper uvm_default_factory::m_find_override_by_type\b', END_TF,
+     TRAIL_STEP),
+    ('set_type_override_by_type',
+     r'^function void uvm_default_factory::set_type_override_by_type\b', END_TF,
+     type_override('type')),
+    ('set_type_override_by_name',
+     r'^function void uvm_default_factory::set_type_override_by_name\b', END_TF,
+     type_override('name')),
+    ('set_inst_override_by_type',
+     r'^function void uvm_default_factory::set_inst_override_by_type\b', END_TF,
+     inst_override('type')),
+    ('set_inst_override_by_name',
+     r'^function void uvm_default_factory::set_inst_override_by_name\b', END_TF,
+     inst_override('name')),
+    ('uvm_sequence_base::start', r'^\s*virtual task start \(uvm_sequencer_base sequencer,', END_TF, [
+        (r'^\s*m_priority\s+= this_priority;$', 'append',
+         hook('seq_start(this, m_sequencer, parent_sequence, this_priority)')),
+        (r'^\s*m_sequence_process = null;$', 'append', hook('seq_end(this)')),
+    ]),
+    ('uvm_sequence_base::start_item', r'^\s*virtual task start_item \(uvm_sequence_item item,',
+     END_TF, [
+         (r'^\s*sequencer\.wait_for_grant\(this, set_priority\);$', 'replace',
+          lambda code: hook('item_event("request", this, item, sequencer)') + ' ' + code + ' ' +
+          hook('item_event("grant", this, item, sequencer)')),
+     ]),
+    ('uvm_sequence_base::finish_item', r'^\s*virtual task finish_item \(uvm_sequence_item item,',
+     END_TF, [
+         (r'^\s*sequencer\.send_request\(this, item\);$', 'prepend',
+          hook('item_event("send", this, item, sequencer)')),
+         (r'^\s*sequencer\.wait_for_item_done\(this, -1\);$', 'append',
+          hook('item_event("done", this, item, sequencer)')),
+     ]),
+    ('uvm_sequencer_base::wait_for_grant', r'^task uvm_sequencer_base::wait_for_grant\(', END_TF, [
+        (r'^\s*m_wait_for_arbitration_completed\(req_s\.request_id\);$', 'replace',
+         lambda code: hook('arb_request(this, sequence_ptr, req_s.request_id, item_priority, '
+                           'lock_request)') + ' ' + code + ' ' +
+         hook('arb_grant(this, sequence_ptr, req_s.request_id)')),
+    ]),
+    ('uvm_sequencer_base::m_select_sequence', r'^task uvm_sequencer_base::m_select_sequence\(',
+     END_TF, [
+         (r'^\s*selected_sequence_request = arb_sequence_q\[selected_sequence\];$', 'append',
+          hook('arb_select(this, selected_sequence_request, arb_sequence_q)')),
+     ]),
+    ('uvm_sequencer_base::m_lock_req', r'^task uvm_sequencer_base::m_lock_req\(', END_TF, [
+        (r'^\s*m_wait_for_arbitration_completed\(new_req\.request_id\);$', 'replace',
+         lambda code: hook('lock_event(lock ? "lock_request" : "grab_request", this, sequence_ptr)') +
+         ' ' + code + ' ' +
+         hook('lock_event(lock ? "lock_granted" : "grab_granted", this, sequence_ptr)')),
+    ]),
+    ('uvm_sequencer_base::m_unlock_req', r'^function void uvm_sequencer_base::m_unlock_req\(',
+     END_TF, [
+         (r'^\s*lock_list\.delete\(q\[0\]\);$', 'append',
+          hook('lock_event("release", this, sequence_ptr)')),
+     ]),
+    ('uvm_config_db default get', r'^\s*virtual function bit get \(uvm_component\s+cntxt,', END_TF, [
+        (r'^\s*r = uvm_resource#\(T\)::get_highest_precedence\(rq\);$', 'append',
+         hook('config_db_access("get", cntxt.get_full_name(), inst_name, field_name, r, rq.size())')),
+    ]),
+    ('uvm_config_db default set', r'^\s*virtual function void set\(string\s+cntxt_name,', END_TF, [
+        (r'^\s*r\.write\(value, cntxt\);$', 'append',
+         hook('config_db_access("set", cntxt.get_full_name(), inst_name, field_name, r, 0)')),
+    ]),
+    ('report server execute_report_message',
+     r'^\s*virtual function void execute_report_message\(uvm_report_message report_message,', END_TF, [
+         (r'^\s*incr_severity_count\(report_message\.get_severity\(\)\);$', 'prepend',
+          hook('report_event(report_message)')),
+     ]),
+    ('uvm_analysis_port::write', r'^class uvm_analysis_port # \(type T = int\)$', END_CLASS, [
+        (r'^\s*uvm_tlm_if_base # \(T, T\) tif;$', 'append',
+         hook('analysis_write(get_full_name(), $typename(T), $sformatf("%p", t))')),
+    ]),
+    ('package end', None, None, [
+        (r'^endpackage\b', 'prepend-last', '`ifdef ' + MARK + ' `include "ovs_uvm_debug.svh" `endif'),
+    ]),
+]
+
+
+def scopes(lines, start_re, end_re):
+    """(first, last) line index ranges of every scope opened by start_re."""
+    if start_re is None:
+        return [(0, len(lines) - 1)]
+    out = []
+    sre = re.compile(start_re)
+    ere = re.compile(end_re)
+    for i, line in enumerate(lines):
+        if sre.search(line):
+            j = i + 1
+            while j < len(lines) and not ere.search(lines[j]):
+                j += 1
+            out.append((i, min(j, len(lines) - 1)))
+    return out
+
+
+def apply_edit(lines, idx, action, text):
+    line = lines[idx]
+    nl = '\n' if line.endswith('\n') else ''
+    body = line[:len(line) - len(nl)]
+    indent = body[:len(body) - len(body.lstrip())]
+    code = body.strip()
+    if action == 'append':
+        new = indent + code + ' ' + text
+    elif action in ('prepend', 'prepend-last'):
+        new = indent + text + ' ' + code
+    elif action == 'replace':
+        new = indent + text(code)
+    else:
+        raise ValueError(action)
+    lines[idx] = new + nl
+
+
+def instrument(text, verbose=False):
+    lines = text.splitlines(keepends=True)
+    errors = []
+    plan = []  # (line index, action, text, description)
+    for desc, start_re, end_re, edits in EDITS:
+        ranges = scopes(lines, start_re, end_re)
+        if not ranges:
+            errors.append('%s: scope not found (%s)' % (desc, start_re))
+            continue
+        for anchor, action, txt in edits:
+            are = re.compile(anchor)
+            hits = [i for (a, b) in ranges for i in range(a, b + 1) if are.search(lines[i])]
+            if action == 'prepend-last' and hits:
+                hits = hits[-1:]
+            if len(hits) != 1:
+                errors.append('%s: statement %s found %d times, expected once' %
+                              (desc, anchor, len(hits)))
+                continue
+            plan.append((hits[0], action, txt, desc))
+    if errors:
+        return None, errors
+    for idx, action, txt, desc in plan:
+        apply_edit(lines, idx, action, txt)
+        if verbose:
+            print('  line %d: %s' % (idx + 1, desc))
+    return ''.join(lines), []
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=__doc__,
+        epilog='Example:\n  nodist/ovs_uvm_instrument --in-place '
+        'test_regress/t/uvm/uvm_pkg_all_v2020_3_2_nodpi.svh')
+    parser.add_argument('input', help='single-file UVM package')
+    parser.add_argument('output', nargs='?', help='output file (default: standard output)')
+    parser.add_argument('--in-place', action='store_true', help='rewrite the input file')
+    parser.add_argument('--check', action='store_true',
+                        help='only report whether the file is instrumented (exit 0 if so)')
+    parser.add_argument('--verbose', action='store_true', help='list every edit')
+    args = parser.parse_args()
+
+    with open(args.input, encoding='utf-8', newline='') as fh:
+        text = fh.read()
+    done = '"ovs_uvm_hooks.svh"' in text
+    if args.check:
+        print('%s: %s' % (args.input, 'instrumented' if done else 'not instrumented'))
+        sys.exit(0 if done else 1)
+    if done:
+        sys.exit('%s: already instrumented' % args.input)
+    out, errors = instrument(text, args.verbose)
+    if errors:
+        for e in errors:
+            print('%Error: ovs_uvm_instrument: ' + args.input + ': ' + e, file=sys.stderr)
+        sys.exit(1)
+    if text.count('\n') != out.count('\n'):
+        sys.exit('internal error: line count changed')
+    dest = args.input if args.in_place else args.output
+    if dest:
+        with open(dest, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(out)
+        print('%s: %d hooks inserted%s' %
+              (dest, out.count(MARK) - text.count(MARK), ' (in place)' if args.in_place else ''))
+    else:
+        sys.stdout.write(out)
+
+
+if __name__ == '__main__':
+    main()
