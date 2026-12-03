@@ -1,0 +1,16 @@
+# Ubuntu packages for the GUI test (test/gui_harness.sh): a private virtual
+# display (Xvfb) and xdotool, unpacked into ~/vl-deps/root like the build
+# packages.  Not needed to build or use GTKWave.
+libunwind8
+libxmu6
+libxpm4
+libxaw7
+libxcb-damage0
+libxfont2
+libxkbfile1
+x11-apps
+x11-xkb-utils
+xserver-common
+xvfb
+libxdo3
+xdotool

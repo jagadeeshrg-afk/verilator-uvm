@@ -1,0 +1,1788 @@
+From c39fcb10f7cc3cd0e612650b768b90085ec7367e Mon Sep 17 00:00:00 2001
+From: jagadeeshrg-afk <263742186+jagadeeshrg-afk@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:18:48 +0000
+Subject: [PATCH] FsmDetect: extract arcs from transitions inside if-chain
+ branches
+
+FSMs written as an if/else-if chain on the state, rather than a case,
+were read only through the first-statement forms of each branch: a
+constant target, a ternary of two constants, or an if/else assigning a
+constant in each arm. A chain with any other branch shape was dropped
+entirely, so common forms such as
+
+    if (state_q == S_IDLE) begin
+      if (start) state_d = S_RUN;
+    end else if (state_q == S_RUN) begin
+      busy = 1'b1;
+      if (done) state_d = S_DONE;
+    end
+
+got no FSM coverage at all.
+
+Give if-chain branches the dataflow that case items use: a branch gives
+an arc for every constant the next-state variable may hold when it
+ends, through if/else, nested case statements, nested ternaries and
+statements before or after the transition. In a chain that V3Const
+folded into one assignment, every leaf of a branch's nested ternary
+value counts the same way. As before, every branch needs a constant
+target, and a branch with a non-constant target, a write to part of
+the variable, a task call or a jump keeps the chain from being an FSM.
+
+- A branch with a single statement in one of the first-statement forms
+  keeps its existing arcs; other branches use the dataflow, as a later
+  assignment may change the target.
+- The same targets seed the inferred state space of non-enum FSMs, so a
+  state reached only inside a branch is still a state.
+
+if_chain_guard_noelse_off_u in t_cover_fsm_two_proc_multi, whose S0
+branch is a guard with no else, is now detected. Update its golden and
+the comment that called the branch unsupported.
+
+Add t_cover_fsm_ifchain_branches, run with line coverage, and
+t_cover_fsm_ifchain_branches_fold, the same file without it, so that
+V3Const folds the chains that end in else: two-process, one-block,
+localparam, folded and ternary-chain FSMs with transitions under an if
+with no else, a nested if/else-if chain, a nested case, nested ternaries
+and other statements, plus chains that must stay without coverage (a
+non-constant target, a task call, a part-select write, a branch with no
+target). Both fail without this change, and both give the same arcs.
+
+Not covered yet: with branch coverage, a ternary nested inside a branch
+reaches this pass as an if/else that sets a temporary, followed by a
+copy of the temporary into the next-state variable, which the dataflow
+does not follow (inline_u in t_cover_fsm_empty_reset).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/V3FsmDetect.cpp                           | 139 ++++--
+ .../t/t_cover_fsm_ifchain_branches.out        | 465 ++++++++++++++++++
+ .../t/t_cover_fsm_ifchain_branches.py         |  40 ++
+ test_regress/t/t_cover_fsm_ifchain_branches.v | 405 +++++++++++++++
+ .../t/t_cover_fsm_ifchain_branches_fold.out   | 465 ++++++++++++++++++
+ .../t/t_cover_fsm_ifchain_branches_fold.py    |  38 ++
+ test_regress/t/t_cover_fsm_two_proc_multi.out |  11 +-
+ test_regress/t/t_cover_fsm_two_proc_multi.v   |   3 +-
+ 8 files changed, 1532 insertions(+), 34 deletions(-)
+ create mode 100644 test_regress/t/t_cover_fsm_ifchain_branches.out
+ create mode 100755 test_regress/t/t_cover_fsm_ifchain_branches.py
+ create mode 100644 test_regress/t/t_cover_fsm_ifchain_branches.v
+ create mode 100644 test_regress/t/t_cover_fsm_ifchain_branches_fold.out
+ create mode 100755 test_regress/t/t_cover_fsm_ifchain_branches_fold.py
+
+diff --git a/src/V3FsmDetect.cpp b/src/V3FsmDetect.cpp
+index c78282a..89d8dab 100644
+--- a/src/V3FsmDetect.cpp
++++ b/src/V3FsmDetect.cpp
+@@ -443,17 +443,18 @@ struct FsmIfChainCandidate final {
+     AstNode* defaultStmtsp = nullptr;  // Optional final else body
+ };
+ 
+-// One constant a case item may assign to the next-state variable
++// One constant a case item or if-chain branch may assign to the next-state
++// variable
+ struct FsmItemTarget final {
+     FsmStateValue value;  // Encoded target state
+     AstConst* constp = nullptr;  // Target constant
+-    AstNodeAssign* assp = nullptr;  // Assignment that sets it
++    AstNodeAssign* assp = nullptr;  // Assignment that sets it; nullptr in a folded chain
+ };
+ 
+-// The values a case item's body may leave in the next-state variable: its
+-// distinct constant targets, and whether some path may keep the state (no
+-// assignment on that path, or an explicit hold such as 'state_d = state_q').
+-// A hold is a self-loop, so it never becomes an arc.
++// The values a case item's or if-chain branch's body may leave in the
++// next-state variable: its distinct constant targets, and whether some path
++// may keep the state (no assignment on that path, or an explicit hold such as
++// 'state_d = state_q'). A hold is a self-loop, so it never becomes an arc.
+ struct FsmItemTargets final {
+     std::vector<FsmItemTarget> consts;  // Distinct targets, in source order
+     bool holds = true;  // Some path keeps the state
+@@ -873,8 +874,8 @@ class FsmDetectVisitor final : public VNVisitor {
+                 } else if (chain.compareVscp != reg.stateVscp()) {
+                     continue;
+                 }
+-                AstNode* const warnNodep
+-                    = FsmDetectVisitor::ifChainSupportedTransitionNode(chain, reg.nextVscp());
++                AstNode* const warnNodep = FsmDetectVisitor::ifChainSupportedTransitionNode(
++                    chain, reg.nextVscp(), reg.stateVscp());
+                 if (!warnNodep) continue;
+                 match.matchedp = &reg;
+                 match.warnNodep = warnNodep;
+@@ -1259,18 +1260,30 @@ class FsmDetectVisitor final : public VNVisitor {
+         return true;
+     }
+ 
+-    // Constant targets of a case item whose transitions are written under
+-    // if/else, nested case statements or ternaries, or among other statements.
+-    // False if some target is unknown, or there is no constant target.
+-    static bool caseItemTargets(AstCaseItem* itemp, AstVarScope* assignVscp,
+-                                AstVarScope* holdVscp, FsmItemTargets& targets,
+-                                AstNodeAssign*& firstAsspr) {
++    // Constant targets of a case item or if-chain branch whose transitions are
++    // written under if/else, nested case statements or ternaries, or among
++    // other statements. False if some target is unknown, or there is no
++    // constant target.
++    static bool bodyTargets(AstNode* stmtsp, AstVarScope* assignVscp, AstVarScope* holdVscp,
++                            FsmItemTargets& targets, AstNodeAssign*& firstAsspr) {
+         targets = FsmItemTargets{};
+         firstAsspr = nullptr;
+-        return collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, targets, firstAsspr)
++        return collectItemTargets(stmtsp, assignVscp, holdVscp, targets, firstAsspr)
+                && !targets.consts.empty();
+     }
+ 
++    static bool caseItemTargets(AstCaseItem* itemp, AstVarScope* assignVscp,
++                                AstVarScope* holdVscp, FsmItemTargets& targets,
++                                AstNodeAssign*& firstAsspr) {
++        return bodyTargets(itemp->stmtsp(), assignVscp, holdVscp, targets, firstAsspr);
++    }
++
++    // Where a target is reported: its assignment, or its value in a folded chain
++    static AstNode* targetNodep(const FsmItemTarget& target) {
++        if (target.assp) return target.assp;
++        return target.constp;
++    }
++
+     static AstNode* caseItemSupportedArcNode(AstCaseItem* itemp, AstVarScope* stateVscp,
+                                              AstVarScope* holdVscp, bool inclCond) {
+         if (itemp->isDefault()) {
+@@ -1315,23 +1328,59 @@ class FsmDetectVisitor final : public VNVisitor {
+         return assp ? assp->rhsp() : nullptr;
+     }
+ 
++    // Whether an if-chain branch has a first-statement form of a case item: a
++    // constant target, a ternary of two constants, or an if/else assigning a
++    // constant in each arm
++    static bool simpleBranchForm(const FsmIfBranch& branch, AstVarScope* assignVscp) {
++        FsmStateValue value;
++        FsmStateValue elseValue;
++        if (AstNodeExpr* const targetp = branchTargetp(branch, assignVscp)) {
++            return constValueStatus(targetp, value) == ConstValueStatus::OK
++                   || condConstTargets(targetp, value, elseValue);
++        }
++        return ifStateConstAssign(branch.stmtsp, assignVscp, value, elseValue);
++    }
++
++    // Constant targets of an if-chain branch, found as for a case item: every
++    // constant its body may assign, or every leaf of its value in a folded
++    // chain. False if some target is unknown, or there is no constant target.
++    static bool branchTargets(const FsmIfBranch& branch, AstVarScope* assignVscp,
++                              AstVarScope* holdVscp, FsmItemTargets& targets) {
++        if (!branch.targetp) {
++            AstNodeAssign* firstAssp = nullptr;
++            return bodyTargets(branch.stmtsp, assignVscp, holdVscp, targets, firstAssp);
++        }
++        targets = FsmItemTargets{};
++        targets.holds = false;
++        return collectTargetLeaves(branch.targetp, nullptr, assignVscp, holdVscp,
++                                   FsmItemTargets{}, targets)
++               && !targets.consts.empty();
++    }
++
++    // Whether a branch's arcs come from branchTargets rather than its
++    // first-statement form. As for a case item, the form is exact for a single
++    // statement; with more statements a later assignment may change the target.
++    static bool useBranchTargets(const FsmIfBranch& branch, AstVarScope* assignVscp,
++                                 AstVarScope* holdVscp, FsmItemTargets& targets) {
++        if (!branchTargets(branch, assignVscp, holdVscp, targets)) return false;
++        if (!branch.targetp && !singleMeaningfulStmt(branch.stmtsp)) return true;
++        return !simpleBranchForm(branch, assignVscp);
++    }
++
++    // 'holdVscp' is the state register: assigning it to the next-state
++    // variable keeps the state.
+     static AstNode* ifChainSupportedTransitionNode(const FsmIfChainCandidate& chain,
+-                                                   AstVarScope* stateVscp) {
++                                                   AstVarScope* stateVscp,
++                                                   AstVarScope* holdVscp) {
+         // A folded chain is a single assignment, which must be to the next state
+         if (AstNodeAssign* const assp = VN_CAST(chain.stmtp, NodeAssign)) {
+             if (!directStateAssign(assp, stateVscp)) return nullptr;
+         }
+-        // Branches support the same transitions as case items
+-        FsmStateValue value;
+-        FsmStateValue elseValue;
++        // Every branch needs a constant target, found as for a case item
+         for (const FsmIfBranch& branch : chain.branches) {
+-            AstNodeExpr* const targetp = branchTargetp(branch, stateVscp);
+-            if (!targetp) {
+-                if (!ifStateConstAssign(branch.stmtsp, stateVscp, value, elseValue)) {
+-                    return nullptr;
+-                }
+-            } else if (constValueStatus(targetp, value) != ConstValueStatus::OK
+-                       && !condConstTargets(targetp, value, elseValue)) {
++            FsmItemTargets targets;
++            if (!simpleBranchForm(branch, stateVscp)
++                && !branchTargets(branch, stateVscp, holdVscp, targets)) {
+                 return nullptr;
+             }
+         }  // LCOV_EXCL_LINE
+@@ -1837,12 +1886,20 @@ class FsmDetectVisitor final : public VNVisitor {
+                                   FsmStateSpace& stateSpace) {
+         return collectStateSpaceFromValues(
+             chain.stmtp, stateVscp, resetArcs, stateSpace,
+-            [&chain, assignVscp, &stateSpace](const auto& visitValuep) {
++            [&chain, stateVscp, assignVscp, &stateSpace](const auto& visitValuep) {
+                 for (const FsmIfBranch& branch : chain.branches) {
+                     // Reaching this point with an unresolvable source value
+                     // would mean the if-chain classifier and emitter disagree.
+                     UASSERT_OBJ(visitValuep(branch.valuep), branch.valuep,
+                                 "FSM if-chain source values should be prevalidated");
++                    // The same targets emitBranchArcs uses
++                    FsmItemTargets targets;
++                    if (useBranchTargets(branch, assignVscp, stateVscp, targets)) {
++                        for (const FsmItemTarget& target : targets.consts) {
++                            if (!visitValuep(target.constp)) return false;
++                        }
++                        continue;
++                    }
+                     // A guarded target, as a ternary or a nested if/else, has two constants
+                     AstNodeExpr* thenp;
+                     AstNodeExpr* elsep;
+@@ -1965,7 +2022,24 @@ class FsmDetectVisitor final : public VNVisitor {
+     }
+ 
+     static void emitBranchArcs(FsmGraph& graph, const FsmIfBranch& branch, AstVarScope* stateVscp,
+-                               const FsmStateSpace& stateSpace) {
++                               AstVarScope* holdVscp, const FsmStateSpace& stateSpace) {
++        FsmItemTargets targets;
++        if (useBranchTargets(branch, stateVscp, holdVscp, targets)) {
++            for (const FsmItemTarget& target : targets.consts) {
++                if (!validateKnownStateValue(targetNodep(target), stateSpace, target.value,
++                                             "target")) {
++                    return;
++                }
++            }
++            // A target reached on every path is unconditional, unless guarded
++            const bool isCond = branch.hasTopGuard || targets.holds || targets.consts.size() > 1;
++            for (const FsmItemTarget& target : targets.consts) {
++                graph.addArc(branch.fromValue, target.value, false, isCond, false,
++                             targetNodep(target)->fileline());
++            }
++            return;
++        }
++
+         // Arcs are reported at the assignment, or the branch body for a guarded
+         // target; a folded chain has only the value
+         AstNodeExpr* targetp = branch.targetp;
+@@ -2002,13 +2076,14 @@ class FsmDetectVisitor final : public VNVisitor {
+     }
+ 
+     static void emitIfChainArcs(FsmGraph& graph, const FsmIfChainCandidate& chain,
+-                                AstVarScope* stateVscp, const FsmStateSpace& stateSpace) {
++                                AstVarScope* stateVscp, AstVarScope* holdVscp,
++                                const FsmStateSpace& stateSpace) {
+         for (const FsmIfBranch& branch : chain.branches) {
+             // Invalid source labels mean the extracted graph would no longer
+             // match the resolved state space, so abandon the candidate.
+             if (!validateKnownStateValue(branch.nodep, stateSpace, branch.fromValue, "source"))
+                 return;
+-            emitBranchArcs(graph, branch, stateVscp, stateSpace);
++            emitBranchArcs(graph, branch, stateVscp, holdVscp, stateSpace);
+         }
+     }
+ 
+@@ -2085,7 +2160,7 @@ class FsmDetectVisitor final : public VNVisitor {
+             entry.graphp->addStateVertex(state.first, state.second);
+         }
+         addResetArcs(*entry.graphp, reg.resetArcs(), stateSpace);
+-        emitIfChainArcs(*entry.graphp, chain, assignVscp, stateSpace);
++        emitIfChainArcs(*entry.graphp, chain, assignVscp, stateVscp, stateSpace);
+     }
+ 
+     // Find the first supported FSM candidate in a clocked always block, warn on
+@@ -2137,7 +2212,7 @@ class FsmDetectVisitor final : public VNVisitor {
+             FsmIfChainCandidate chain;
+             if (!collectIfChain(cand.first, aliases, chain)) continue;
+             AstVarScope* const vscp = chain.compareVscp;
+-            if (!ifChainSupportedTransitionNode(chain, vscp)) continue;
++            if (!ifChainSupportedTransitionNode(chain, vscp, vscp)) continue;
+             if (!firstCand.stateVscp) {
+                 firstCand.warnNodep = cand.first;
+                 firstCand.stateVscp = vscp;
+diff --git a/test_regress/t/t_cover_fsm_ifchain_branches.out b/test_regress/t/t_cover_fsm_ifchain_branches.out
+new file mode 100644
+index 0000000..87ff795
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_ifchain_branches.out
+@@ -0,0 +1,465 @@
++//      // verilator_coverage annotation
++        // DESCRIPTION: Verilator: FSM coverage arcs from transitions inside if-chain branches
++        //
++        // This file ONLY is placed under the Creative Commons Public Domain.
++        // SPDX-FileCopyrightText: 2026 Wilson Snyder
++        // SPDX-License-Identifier: CC0-1.0
++        
++        // FSMs written as an if/else-if chain on the state rather than a case. A
++        // branch whose transitions are under an if with no else, a nested if/else-if
++        // chain, a nested case or nested ternaries, or after other statements gives
++        // arcs, as a case item does. A chain in which some branch has no constant
++        // target, or targets that cannot be known (a non-constant target, a write to
++        // part of the next-state variable, a task call), is still not an FSM.
++        
++        module fsm_twoproc (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic stall,
++            input logic done,
++            output logic busy
++        );
++          typedef enum logic [2:0] {
++            IDLE = 3'd0,
++            LOAD = 3'd1,
++            RUN = 3'd2,
++            WAIT = 3'd3,
++            DONE = 3'd4
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++ 000022   always_comb begin
++ 000022     state_d = state_q;
++ 000022     busy = 1'b0;
++            // An if with no else
++~000010     if (state_q == IDLE) begin
++        // [FSM coverage]
++%000002        // [fsm_arc t.twoproc_u.state_q::DONE->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::DONE->LOAD]
++%000002        // [fsm_arc t.twoproc_u.state_q::IDLE->LOAD]
++%000000        // [fsm_arc t.twoproc_u.state_q::LOAD->IDLE]
++%000002        // [fsm_arc t.twoproc_u.state_q::LOAD->RUN]
++%000001        // [fsm_arc t.twoproc_u.state_q::LOAD->WAIT]
++%000002        // [fsm_arc t.twoproc_u.state_q::RUN->DONE]
++%000000        // [fsm_arc t.twoproc_u.state_q::RUN->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::RUN->WAIT]
++%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->DONE]
++%000000        // [fsm_arc t.twoproc_u.state_q::WAIT->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->RUN]
++%000003        // [fsm_state t.twoproc_u.state_q::DONE]
++%000003        // [fsm_state t.twoproc_u.state_q::IDLE]
++%000003        // [fsm_state t.twoproc_u.state_q::LOAD]
++%000003        // [fsm_state t.twoproc_u.state_q::RUN]
++%000002        // [fsm_state t.twoproc_u.state_q::WAIT]
++%000008       if (start) state_d = LOAD;
++            end
++            // Another statement first, then a ternary
++%000003     else if (state_q == LOAD) begin
++%000003       busy = 1'b1;
++%000003       state_d = stall ? WAIT : RUN;
++            end
++            // A nested if/else-if chain with an explicit hold
++%000004     else if (state_q == RUN) begin
++%000004       busy = 1'b1;
++%000002       if (done) state_d = DONE;
++%000001       else if (stall) state_d = WAIT;
++%000001       else state_d = state_q;
++            end
++            // A nested case on other signals
++%000002     else if (state_q == WAIT) begin
++%000002       case ({stall, done})
++%000001         2'b00: state_d = RUN;
++%000001         2'b01: state_d = DONE;
++%000000         default: state_d = state_q;
++              endcase
++            end
++            // A default target, overridden under nested ifs
++%000003     else if (state_q == DONE) begin
++%000003       state_d = IDLE;
++%000002       if (start) begin
++%000001         if (stall) state_d = LOAD;
++              end
++            end
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= IDLE;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_oneblock (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic done,
++            output logic [1:0] count
++        );
++          typedef enum logic [1:0] {
++            IDLE = 2'd0,
++            RUN = 2'd1,
++            DONE = 2'd2
++          } state_t;
++        
++          state_t state_q;
++        
++          // Other statements around the transitions
++ 000021   always_ff @(posedge clk) begin
++%000001     if (rst) state_q <= IDLE;
++%000007     else if (state_q == IDLE) begin
++        // [FSM coverage]
++%000003        // [fsm_arc t.oneblock_u.state_q::DONE->IDLE]
++%000003        // [fsm_arc t.oneblock_u.state_q::IDLE->RUN]
++%000003        // [fsm_arc t.oneblock_u.state_q::RUN->DONE]
++%000000        // [fsm_arc t.oneblock_u.state_q::RUN->IDLE]
++%000003        // [fsm_state t.oneblock_u.state_q::DONE]
++%000004        // [fsm_state t.oneblock_u.state_q::IDLE]
++%000003        // [fsm_state t.oneblock_u.state_q::RUN]
++%000007       count <= 2'd0;
++%000004       if (start) state_q <= RUN;
++            end
++ 000010     else if (state_q == RUN) begin
++ 000010       count <= count + 2'd1;
++%000007       if (done || count == 2'd3) state_q <= DONE;
++            end
++%000003     else if (state_q == DONE) state_q <= IDLE;
++          end
++        endmodule
++        
++        module fsm_localparam (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic err
++        );
++          localparam logic [1:0] IDLE = 2'd0;
++          localparam logic [1:0] BUSY = 2'd1;
++          localparam logic [1:0] FAIL = 2'd2;
++        
++          logic [1:0] state_q, state_d;
++        
++ 000022   always_comb begin
++ 000022     state_d = state_q;
++%000008     if (state_q == IDLE) begin
++        // [FSM coverage]
++%000001        // [fsm_arc t.localparam_u.state_q::BUSY->FAIL]
++%000001        // [fsm_arc t.localparam_u.state_q::BUSY->IDLE]
++%000000        // [fsm_arc t.localparam_u.state_q::FAIL->IDLE]
++%000002        // [fsm_arc t.localparam_u.state_q::IDLE->BUSY]
++%000002        // [fsm_state t.localparam_u.state_q::BUSY]
++%000001        // [fsm_state t.localparam_u.state_q::FAIL]
++%000002        // [fsm_state t.localparam_u.state_q::IDLE]
++%000006       if (start) state_d = BUSY;
++            end
++~000012     else if (state_q == BUSY) begin
++              // FAIL has no branch of its own, so only this target makes it a state
++%000001       if (err) state_d = FAIL;
++%000001       else if (!start) state_d = IDLE;
++            end
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= IDLE;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        // Ending the chain in else lets V3Const fold it, when line coverage is off,
++        // into one assignment of nested conditionals, branch bodies included
++        module fsm_folded (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic err
++        );
++          typedef enum logic [1:0] {
++            S0 = 2'd0,
++            S1 = 2'd1,
++            S2 = 2'd2,
++            S3 = 2'd3
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++ 000022   always_comb begin
++~000016     if (state_q == S0) begin
++        // [FSM coverage]
++%000002        // [fsm_arc t.folded_u.state_q::S0->S1]
++%000001        // [fsm_arc t.folded_u.state_q::S0->S3]
++%000000        // [fsm_arc t.folded_u.state_q::S1->S0]
++%000002        // [fsm_arc t.folded_u.state_q::S1->S2]
++%000001        // [fsm_arc t.folded_u.state_q::S2->S0]
++%000001        // [fsm_arc t.folded_u.state_q::S2->S3]
++%000002        // [fsm_arc t.folded_u.state_q::S3->S0]
++%000004        // [fsm_state t.folded_u.state_q::S0]
++%000002        // [fsm_state t.folded_u.state_q::S1]
++%000002        // [fsm_state t.folded_u.state_q::S2]
++%000002        // [fsm_state t.folded_u.state_q::S3]
++~000013       if (start) begin
++%000002         if (err) state_d = S3;
++%000002         else state_d = S1;
++              end
++ 000013       else state_d = S0;
++            end
++%000002     else if (state_q == S1) state_d = S2;
++%000002     else if (state_q == S2) state_d = err ? S3 : S0;
++%000002     else state_d = S0;
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= S0;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        // The folded form written directly, with a nested ternary in one branch
++        module fsm_ternary_chain (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic err
++        );
++          typedef enum logic [1:0] {
++            S0 = 2'd0,
++            S1 = 2'd1,
++            S2 = 2'd2,
++            S3 = 2'd3
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++%000001   always_comb
++%000004     state_d = (state_q == S0) ? (start ? (err ? S3 : S1) : S0)
++        // [FSM coverage]
++%000002        // [fsm_arc t.ternary_chain_u.state_q::S0->S1]
++%000001        // [fsm_arc t.ternary_chain_u.state_q::S0->S3]
++%000000        // [fsm_arc t.ternary_chain_u.state_q::S1->S0]
++%000002        // [fsm_arc t.ternary_chain_u.state_q::S1->S2]
++%000001        // [fsm_arc t.ternary_chain_u.state_q::S2->S0]
++%000001        // [fsm_arc t.ternary_chain_u.state_q::S2->S3]
++%000002        // [fsm_arc t.ternary_chain_u.state_q::S3->S0]
++%000004        // [fsm_state t.ternary_chain_u.state_q::S0]
++%000002        // [fsm_state t.ternary_chain_u.state_q::S1]
++%000002        // [fsm_state t.ternary_chain_u.state_q::S2]
++%000002        // [fsm_state t.ternary_chain_u.state_q::S3]
++                : (state_q == S1) ? S2 : (state_q == S2) ? (err ? S3 : S0) : S0;
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= S0;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_unknown_target_bad (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            input logic [1:0] dyn
++        );
++          typedef enum logic [1:0] {
++            P = 2'd0,
++            Q = 2'd1,
++            R = 2'd2
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++ 000022   always_comb begin
++ 000022     state_d = state_q;
++ 000014     if (state_q == P) begin
++~000010       if (go) state_d = Q;
++            end
++            // A non-constant target on one path
++%000004     else if (state_q == Q) begin
++%000004       if (go) state_d = state_t'(dyn);
++%000004       else state_d = R;
++            end
++%000004     else if (state_q == R) state_d = P;
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= P;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_task_bad (
++            input logic clk,
++            input logic rst,
++            input logic go
++        );
++          typedef enum logic [1:0] {
++            P = 2'd0,
++            Q = 2'd1,
++            R = 2'd2
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++%000004   task automatic pick(output state_t s);
++%000004     s = R;
++          endtask
++        
++ 000022   always_comb begin
++ 000022     state_d = state_q;
++ 000014     if (state_q == P) begin
++~000010       if (go) state_d = Q;
++            end
++            // A task call, which may write the next-state variable
++%000004     else if (state_q == Q) begin
++%000004       pick(state_d);
++%000004       if (go) state_d = P;
++            end
++%000004     else if (state_q == R) state_d = P;
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= P;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_part_select_bad (
++            input logic clk,
++            input logic rst,
++            input logic go
++        );
++          localparam logic [1:0] P = 2'd0;
++          localparam logic [1:0] Q = 2'd1;
++          localparam logic [1:0] R = 2'd2;
++        
++          logic [1:0] state_q, state_d;
++        
++ 000022   always_comb begin
++ 000022     state_d = state_q;
++%000002     if (state_q == P) begin
++%000001       if (go) state_d = Q;
++            end
++            // A write to part of the next-state variable
++%000001     else if (state_q == Q) begin
++%000001       state_d[1] = 1'b1;
++%000001       if (go) state_d = P;
++            end
++~000019     else if (state_q == R) state_d = P;
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= P;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_no_target_bad (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            output logic busy
++        );
++          typedef enum logic {
++            P = 1'b0,
++            Q = 1'b1
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++ 000022   always_comb begin
++ 000022     state_d = state_q;
++ 000022     busy = 1'b0;
++%000002     if (state_q == P) begin
++%000001       if (go) state_d = Q;
++            end
++            // No constant target: every branch needs one, as before
++~000020     else if (state_q == Q) begin
++ 000020       busy = 1'b1;
++ 000020       state_d = state_q;
++            end
++          end
++        
++ 000021   always_ff @(posedge clk) begin
++~000020     if (rst) state_q <= P;
++ 000020     else state_q <= state_d;
++          end
++        endmodule
++        
++        module t (
++            input logic clk
++        );
++%000001   int cyc = 0;
++          logic busy;
++          logic busy_bad;
++          logic [1:0] count;
++        
++          // Inputs as functions of the cycle, sampled at the next clock edge
++          wire rst = cyc == 0;
++          wire start = cyc == 1 || cyc == 8 || cyc == 11 || cyc == 14;
++          wire stall = cyc == 4 || cyc == 9 || cyc == 11;
++          wire done = cyc == 6 || cyc == 10 || cyc == 13;
++          wire err = cyc == 9 || cyc == 10 || cyc == 14;
++        
++          fsm_twoproc twoproc_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .stall(stall),
++              .done(done),
++              .busy(busy)
++          );
++          fsm_oneblock oneblock_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .done(done),
++              .count(count)
++          );
++          fsm_localparam localparam_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .err(err)
++          );
++          fsm_folded folded_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .err(err)
++          );
++          fsm_ternary_chain ternary_chain_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .err(err)
++          );
++          fsm_unknown_target_bad unknown_target_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start),
++              .dyn(2'd2)
++          );
++          fsm_task_bad task_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start)
++          );
++          fsm_part_select_bad part_select_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start)
++          );
++          fsm_no_target_bad no_target_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start),
++              .busy(busy_bad)
++          );
++        
++ 000021   always @(posedge clk) begin
++ 000021     cyc <= cyc + 1;
++~000020     if (cyc == 20) begin
++%000001       $write("*-* All Finished *-*\n");
++%000001       $finish;
++            end
++          end
++        endmodule
++        
+diff --git a/test_regress/t/t_cover_fsm_ifchain_branches.py b/test_regress/t/t_cover_fsm_ifchain_branches.py
+new file mode 100755
+index 0000000..05b0b7c
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_ifchain_branches.py
+@@ -0,0 +1,40 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: FSM coverage arcs from transitions inside if-chain branches
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import os
++
++import vltest_bootstrap
++
++test.scenarios('simulator')
++
++# With line coverage every branch also ends with a coverage counter, and the
++# chains stay if statements
++test.compile(verilator_flags2=['--cc --coverage-line --coverage-fsm'])
++
++test.execute()
++
++# Check the fresh coverage data for arcs that only exist under a branch: an
++# annotated file left over from an earlier run would hide missing arcs.
++test.file_grep(test.obj_dir + "/coverage.dat", r"RUN->WAIT")
++test.file_grep(test.obj_dir + "/coverage.dat", r"DONE->LOAD")
++test.file_grep(test.obj_dir + "/coverage.dat", r"BUSY->FAIL")
++test.file_grep(test.obj_dir + "/coverage.dat", r"S0->S3")
++
++test.run(cmd=[
++    os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
++    "--annotate",
++    test.obj_dir + "/annotated",
++    "--include-reset-arcs",
++    test.obj_dir + "/coverage.dat",
++],
++         verilator_run=True)
++
++test.files_identical(test.obj_dir + "/annotated/" + test.name + ".v", test.golden_filename)
++
++test.passes()
+diff --git a/test_regress/t/t_cover_fsm_ifchain_branches.v b/test_regress/t/t_cover_fsm_ifchain_branches.v
+new file mode 100644
+index 0000000..17dbb78
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_ifchain_branches.v
+@@ -0,0 +1,405 @@
++// DESCRIPTION: Verilator: FSM coverage arcs from transitions inside if-chain branches
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Wilson Snyder
++// SPDX-License-Identifier: CC0-1.0
++
++// FSMs written as an if/else-if chain on the state rather than a case. A
++// branch whose transitions are under an if with no else, a nested if/else-if
++// chain, a nested case or nested ternaries, or after other statements gives
++// arcs, as a case item does. A chain in which some branch has no constant
++// target, or targets that cannot be known (a non-constant target, a write to
++// part of the next-state variable, a task call), is still not an FSM.
++
++module fsm_twoproc (
++    input logic clk,
++    input logic rst,
++    input logic start,
++    input logic stall,
++    input logic done,
++    output logic busy
++);
++  typedef enum logic [2:0] {
++    IDLE = 3'd0,
++    LOAD = 3'd1,
++    RUN = 3'd2,
++    WAIT = 3'd3,
++    DONE = 3'd4
++  } state_t;
++
++  state_t state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    busy = 1'b0;
++    // An if with no else
++    if (state_q == IDLE) begin
++      if (start) state_d = LOAD;
++    end
++    // Another statement first, then a ternary
++    else if (state_q == LOAD) begin
++      busy = 1'b1;
++      state_d = stall ? WAIT : RUN;
++    end
++    // A nested if/else-if chain with an explicit hold
++    else if (state_q == RUN) begin
++      busy = 1'b1;
++      if (done) state_d = DONE;
++      else if (stall) state_d = WAIT;
++      else state_d = state_q;
++    end
++    // A nested case on other signals
++    else if (state_q == WAIT) begin
++      case ({stall, done})
++        2'b00: state_d = RUN;
++        2'b01: state_d = DONE;
++        default: state_d = state_q;
++      endcase
++    end
++    // A default target, overridden under nested ifs
++    else if (state_q == DONE) begin
++      state_d = IDLE;
++      if (start) begin
++        if (stall) state_d = LOAD;
++      end
++    end
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= IDLE;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_oneblock (
++    input logic clk,
++    input logic rst,
++    input logic start,
++    input logic done,
++    output logic [1:0] count
++);
++  typedef enum logic [1:0] {
++    IDLE = 2'd0,
++    RUN = 2'd1,
++    DONE = 2'd2
++  } state_t;
++
++  state_t state_q;
++
++  // Other statements around the transitions
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= IDLE;
++    else if (state_q == IDLE) begin
++      count <= 2'd0;
++      if (start) state_q <= RUN;
++    end
++    else if (state_q == RUN) begin
++      count <= count + 2'd1;
++      if (done || count == 2'd3) state_q <= DONE;
++    end
++    else if (state_q == DONE) state_q <= IDLE;
++  end
++endmodule
++
++module fsm_localparam (
++    input logic clk,
++    input logic rst,
++    input logic start,
++    input logic err
++);
++  localparam logic [1:0] IDLE = 2'd0;
++  localparam logic [1:0] BUSY = 2'd1;
++  localparam logic [1:0] FAIL = 2'd2;
++
++  logic [1:0] state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    if (state_q == IDLE) begin
++      if (start) state_d = BUSY;
++    end
++    else if (state_q == BUSY) begin
++      // FAIL has no branch of its own, so only this target makes it a state
++      if (err) state_d = FAIL;
++      else if (!start) state_d = IDLE;
++    end
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= IDLE;
++    else state_q <= state_d;
++  end
++endmodule
++
++// Ending the chain in else lets V3Const fold it, when line coverage is off,
++// into one assignment of nested conditionals, branch bodies included
++module fsm_folded (
++    input logic clk,
++    input logic rst,
++    input logic start,
++    input logic err
++);
++  typedef enum logic [1:0] {
++    S0 = 2'd0,
++    S1 = 2'd1,
++    S2 = 2'd2,
++    S3 = 2'd3
++  } state_t;
++
++  state_t state_q, state_d;
++
++  always_comb begin
++    if (state_q == S0) begin
++      if (start) begin
++        if (err) state_d = S3;
++        else state_d = S1;
++      end
++      else state_d = S0;
++    end
++    else if (state_q == S1) state_d = S2;
++    else if (state_q == S2) state_d = err ? S3 : S0;
++    else state_d = S0;
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= S0;
++    else state_q <= state_d;
++  end
++endmodule
++
++// The folded form written directly, with a nested ternary in one branch
++module fsm_ternary_chain (
++    input logic clk,
++    input logic rst,
++    input logic start,
++    input logic err
++);
++  typedef enum logic [1:0] {
++    S0 = 2'd0,
++    S1 = 2'd1,
++    S2 = 2'd2,
++    S3 = 2'd3
++  } state_t;
++
++  state_t state_q, state_d;
++
++  always_comb
++    state_d = (state_q == S0) ? (start ? (err ? S3 : S1) : S0)
++        : (state_q == S1) ? S2 : (state_q == S2) ? (err ? S3 : S0) : S0;
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= S0;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_unknown_target_bad (
++    input logic clk,
++    input logic rst,
++    input logic go,
++    input logic [1:0] dyn
++);
++  typedef enum logic [1:0] {
++    P = 2'd0,
++    Q = 2'd1,
++    R = 2'd2
++  } state_t;
++
++  state_t state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    if (state_q == P) begin
++      if (go) state_d = Q;
++    end
++    // A non-constant target on one path
++    else if (state_q == Q) begin
++      if (go) state_d = state_t'(dyn);
++      else state_d = R;
++    end
++    else if (state_q == R) state_d = P;
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= P;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_task_bad (
++    input logic clk,
++    input logic rst,
++    input logic go
++);
++  typedef enum logic [1:0] {
++    P = 2'd0,
++    Q = 2'd1,
++    R = 2'd2
++  } state_t;
++
++  state_t state_q, state_d;
++
++  task automatic pick(output state_t s);
++    s = R;
++  endtask
++
++  always_comb begin
++    state_d = state_q;
++    if (state_q == P) begin
++      if (go) state_d = Q;
++    end
++    // A task call, which may write the next-state variable
++    else if (state_q == Q) begin
++      pick(state_d);
++      if (go) state_d = P;
++    end
++    else if (state_q == R) state_d = P;
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= P;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_part_select_bad (
++    input logic clk,
++    input logic rst,
++    input logic go
++);
++  localparam logic [1:0] P = 2'd0;
++  localparam logic [1:0] Q = 2'd1;
++  localparam logic [1:0] R = 2'd2;
++
++  logic [1:0] state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    if (state_q == P) begin
++      if (go) state_d = Q;
++    end
++    // A write to part of the next-state variable
++    else if (state_q == Q) begin
++      state_d[1] = 1'b1;
++      if (go) state_d = P;
++    end
++    else if (state_q == R) state_d = P;
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= P;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_no_target_bad (
++    input logic clk,
++    input logic rst,
++    input logic go,
++    output logic busy
++);
++  typedef enum logic {
++    P = 1'b0,
++    Q = 1'b1
++  } state_t;
++
++  state_t state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    busy = 1'b0;
++    if (state_q == P) begin
++      if (go) state_d = Q;
++    end
++    // No constant target: every branch needs one, as before
++    else if (state_q == Q) begin
++      busy = 1'b1;
++      state_d = state_q;
++    end
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= P;
++    else state_q <= state_d;
++  end
++endmodule
++
++module t (
++    input logic clk
++);
++  int cyc = 0;
++  logic busy;
++  logic busy_bad;
++  logic [1:0] count;
++
++  // Inputs as functions of the cycle, sampled at the next clock edge
++  wire rst = cyc == 0;
++  wire start = cyc == 1 || cyc == 8 || cyc == 11 || cyc == 14;
++  wire stall = cyc == 4 || cyc == 9 || cyc == 11;
++  wire done = cyc == 6 || cyc == 10 || cyc == 13;
++  wire err = cyc == 9 || cyc == 10 || cyc == 14;
++
++  fsm_twoproc twoproc_u (
++      .clk(clk),
++      .rst(rst),
++      .start(start),
++      .stall(stall),
++      .done(done),
++      .busy(busy)
++  );
++  fsm_oneblock oneblock_u (
++      .clk(clk),
++      .rst(rst),
++      .start(start),
++      .done(done),
++      .count(count)
++  );
++  fsm_localparam localparam_u (
++      .clk(clk),
++      .rst(rst),
++      .start(start),
++      .err(err)
++  );
++  fsm_folded folded_u (
++      .clk(clk),
++      .rst(rst),
++      .start(start),
++      .err(err)
++  );
++  fsm_ternary_chain ternary_chain_u (
++      .clk(clk),
++      .rst(rst),
++      .start(start),
++      .err(err)
++  );
++  fsm_unknown_target_bad unknown_target_bad_u (
++      .clk(clk),
++      .rst(rst),
++      .go(start),
++      .dyn(2'd2)
++  );
++  fsm_task_bad task_bad_u (
++      .clk(clk),
++      .rst(rst),
++      .go(start)
++  );
++  fsm_part_select_bad part_select_bad_u (
++      .clk(clk),
++      .rst(rst),
++      .go(start)
++  );
++  fsm_no_target_bad no_target_bad_u (
++      .clk(clk),
++      .rst(rst),
++      .go(start),
++      .busy(busy_bad)
++  );
++
++  always @(posedge clk) begin
++    cyc <= cyc + 1;
++    if (cyc == 20) begin
++      $write("*-* All Finished *-*\n");
++      $finish;
++    end
++  end
++endmodule
+diff --git a/test_regress/t/t_cover_fsm_ifchain_branches_fold.out b/test_regress/t/t_cover_fsm_ifchain_branches_fold.out
+new file mode 100644
+index 0000000..6f19407
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_ifchain_branches_fold.out
+@@ -0,0 +1,465 @@
++//      // verilator_coverage annotation
++        // DESCRIPTION: Verilator: FSM coverage arcs from transitions inside if-chain branches
++        //
++        // This file ONLY is placed under the Creative Commons Public Domain.
++        // SPDX-FileCopyrightText: 2026 Wilson Snyder
++        // SPDX-License-Identifier: CC0-1.0
++        
++        // FSMs written as an if/else-if chain on the state rather than a case. A
++        // branch whose transitions are under an if with no else, a nested if/else-if
++        // chain, a nested case or nested ternaries, or after other statements gives
++        // arcs, as a case item does. A chain in which some branch has no constant
++        // target, or targets that cannot be known (a non-constant target, a write to
++        // part of the next-state variable, a task call), is still not an FSM.
++        
++        module fsm_twoproc (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic stall,
++            input logic done,
++            output logic busy
++        );
++          typedef enum logic [2:0] {
++            IDLE = 3'd0,
++            LOAD = 3'd1,
++            RUN = 3'd2,
++            WAIT = 3'd3,
++            DONE = 3'd4
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++            busy = 1'b0;
++            // An if with no else
++%000003     if (state_q == IDLE) begin
++        // [FSM coverage]
++%000002        // [fsm_arc t.twoproc_u.state_q::DONE->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::DONE->LOAD]
++%000002        // [fsm_arc t.twoproc_u.state_q::IDLE->LOAD]
++%000000        // [fsm_arc t.twoproc_u.state_q::LOAD->IDLE]
++%000002        // [fsm_arc t.twoproc_u.state_q::LOAD->RUN]
++%000001        // [fsm_arc t.twoproc_u.state_q::LOAD->WAIT]
++%000002        // [fsm_arc t.twoproc_u.state_q::RUN->DONE]
++%000000        // [fsm_arc t.twoproc_u.state_q::RUN->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::RUN->WAIT]
++%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->DONE]
++%000000        // [fsm_arc t.twoproc_u.state_q::WAIT->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->RUN]
++%000003        // [fsm_state t.twoproc_u.state_q::DONE]
++%000003        // [fsm_state t.twoproc_u.state_q::IDLE]
++%000003        // [fsm_state t.twoproc_u.state_q::LOAD]
++%000003        // [fsm_state t.twoproc_u.state_q::RUN]
++%000002        // [fsm_state t.twoproc_u.state_q::WAIT]
++              if (start) state_d = LOAD;
++            end
++            // Another statement first, then a ternary
++            else if (state_q == LOAD) begin
++              busy = 1'b1;
++              state_d = stall ? WAIT : RUN;
++            end
++            // A nested if/else-if chain with an explicit hold
++            else if (state_q == RUN) begin
++              busy = 1'b1;
++              if (done) state_d = DONE;
++              else if (stall) state_d = WAIT;
++              else state_d = state_q;
++            end
++            // A nested case on other signals
++            else if (state_q == WAIT) begin
++              case ({stall, done})
++                2'b00: state_d = RUN;
++                2'b01: state_d = DONE;
++                default: state_d = state_q;
++              endcase
++            end
++            // A default target, overridden under nested ifs
++            else if (state_q == DONE) begin
++              state_d = IDLE;
++              if (start) begin
++                if (stall) state_d = LOAD;
++              end
++            end
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= IDLE;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_oneblock (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic done,
++            output logic [1:0] count
++        );
++          typedef enum logic [1:0] {
++            IDLE = 2'd0,
++            RUN = 2'd1,
++            DONE = 2'd2
++          } state_t;
++        
++          state_t state_q;
++        
++          // Other statements around the transitions
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= IDLE;
++%000004     else if (state_q == IDLE) begin
++        // [FSM coverage]
++%000003        // [fsm_arc t.oneblock_u.state_q::DONE->IDLE]
++%000003        // [fsm_arc t.oneblock_u.state_q::IDLE->RUN]
++%000003        // [fsm_arc t.oneblock_u.state_q::RUN->DONE]
++%000000        // [fsm_arc t.oneblock_u.state_q::RUN->IDLE]
++%000003        // [fsm_state t.oneblock_u.state_q::DONE]
++%000004        // [fsm_state t.oneblock_u.state_q::IDLE]
++%000003        // [fsm_state t.oneblock_u.state_q::RUN]
++              count <= 2'd0;
++              if (start) state_q <= RUN;
++            end
++            else if (state_q == RUN) begin
++              count <= count + 2'd1;
++              if (done || count == 2'd3) state_q <= DONE;
++            end
++            else if (state_q == DONE) state_q <= IDLE;
++          end
++        endmodule
++        
++        module fsm_localparam (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic err
++        );
++          localparam logic [1:0] IDLE = 2'd0;
++          localparam logic [1:0] BUSY = 2'd1;
++          localparam logic [1:0] FAIL = 2'd2;
++        
++          logic [1:0] state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++%000002     if (state_q == IDLE) begin
++        // [FSM coverage]
++%000001        // [fsm_arc t.localparam_u.state_q::BUSY->FAIL]
++%000001        // [fsm_arc t.localparam_u.state_q::BUSY->IDLE]
++%000000        // [fsm_arc t.localparam_u.state_q::FAIL->IDLE]
++%000002        // [fsm_arc t.localparam_u.state_q::IDLE->BUSY]
++%000002        // [fsm_state t.localparam_u.state_q::BUSY]
++%000001        // [fsm_state t.localparam_u.state_q::FAIL]
++%000002        // [fsm_state t.localparam_u.state_q::IDLE]
++              if (start) state_d = BUSY;
++            end
++            else if (state_q == BUSY) begin
++              // FAIL has no branch of its own, so only this target makes it a state
++              if (err) state_d = FAIL;
++              else if (!start) state_d = IDLE;
++            end
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= IDLE;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        // Ending the chain in else lets V3Const fold it, when line coverage is off,
++        // into one assignment of nested conditionals, branch bodies included
++        module fsm_folded (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic err
++        );
++          typedef enum logic [1:0] {
++            S0 = 2'd0,
++            S1 = 2'd1,
++            S2 = 2'd2,
++            S3 = 2'd3
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          always_comb begin
++            if (state_q == S0) begin
++              if (start) begin
++%000004         if (err) state_d = S3;
++        // [FSM coverage]
++%000002        // [fsm_arc t.folded_u.state_q::S0->S1]
++%000001        // [fsm_arc t.folded_u.state_q::S0->S3]
++%000000        // [fsm_arc t.folded_u.state_q::S1->S0]
++%000002        // [fsm_arc t.folded_u.state_q::S1->S2]
++%000001        // [fsm_arc t.folded_u.state_q::S2->S0]
++%000001        // [fsm_arc t.folded_u.state_q::S2->S3]
++%000002        // [fsm_arc t.folded_u.state_q::S3->S0]
++%000004        // [fsm_state t.folded_u.state_q::S0]
++%000002        // [fsm_state t.folded_u.state_q::S1]
++%000002        // [fsm_state t.folded_u.state_q::S2]
++%000002        // [fsm_state t.folded_u.state_q::S3]
++                else state_d = S1;
++              end
++              else state_d = S0;
++            end
++            else if (state_q == S1) state_d = S2;
++            else if (state_q == S2) state_d = err ? S3 : S0;
++            else state_d = S0;
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= S0;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        // The folded form written directly, with a nested ternary in one branch
++        module fsm_ternary_chain (
++            input logic clk,
++            input logic rst,
++            input logic start,
++            input logic err
++        );
++          typedef enum logic [1:0] {
++            S0 = 2'd0,
++            S1 = 2'd1,
++            S2 = 2'd2,
++            S3 = 2'd3
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          always_comb
++%000004     state_d = (state_q == S0) ? (start ? (err ? S3 : S1) : S0)
++        // [FSM coverage]
++%000002        // [fsm_arc t.ternary_chain_u.state_q::S0->S1]
++%000001        // [fsm_arc t.ternary_chain_u.state_q::S0->S3]
++%000000        // [fsm_arc t.ternary_chain_u.state_q::S1->S0]
++%000002        // [fsm_arc t.ternary_chain_u.state_q::S1->S2]
++%000001        // [fsm_arc t.ternary_chain_u.state_q::S2->S0]
++%000001        // [fsm_arc t.ternary_chain_u.state_q::S2->S3]
++%000002        // [fsm_arc t.ternary_chain_u.state_q::S3->S0]
++%000004        // [fsm_state t.ternary_chain_u.state_q::S0]
++%000002        // [fsm_state t.ternary_chain_u.state_q::S1]
++%000002        // [fsm_state t.ternary_chain_u.state_q::S2]
++%000002        // [fsm_state t.ternary_chain_u.state_q::S3]
++                : (state_q == S1) ? S2 : (state_q == S2) ? (err ? S3 : S0) : S0;
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= S0;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_unknown_target_bad (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            input logic [1:0] dyn
++        );
++          typedef enum logic [1:0] {
++            P = 2'd0,
++            Q = 2'd1,
++            R = 2'd2
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++            if (state_q == P) begin
++              if (go) state_d = Q;
++            end
++            // A non-constant target on one path
++            else if (state_q == Q) begin
++              if (go) state_d = state_t'(dyn);
++              else state_d = R;
++            end
++            else if (state_q == R) state_d = P;
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= P;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_task_bad (
++            input logic clk,
++            input logic rst,
++            input logic go
++        );
++          typedef enum logic [1:0] {
++            P = 2'd0,
++            Q = 2'd1,
++            R = 2'd2
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          task automatic pick(output state_t s);
++            s = R;
++          endtask
++        
++          always_comb begin
++            state_d = state_q;
++            if (state_q == P) begin
++              if (go) state_d = Q;
++            end
++            // A task call, which may write the next-state variable
++            else if (state_q == Q) begin
++              pick(state_d);
++              if (go) state_d = P;
++            end
++            else if (state_q == R) state_d = P;
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= P;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_part_select_bad (
++            input logic clk,
++            input logic rst,
++            input logic go
++        );
++          localparam logic [1:0] P = 2'd0;
++          localparam logic [1:0] Q = 2'd1;
++          localparam logic [1:0] R = 2'd2;
++        
++          logic [1:0] state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++            if (state_q == P) begin
++              if (go) state_d = Q;
++            end
++            // A write to part of the next-state variable
++            else if (state_q == Q) begin
++              state_d[1] = 1'b1;
++              if (go) state_d = P;
++            end
++            else if (state_q == R) state_d = P;
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= P;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_no_target_bad (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            output logic busy
++        );
++          typedef enum logic {
++            P = 1'b0,
++            Q = 1'b1
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++            busy = 1'b0;
++            if (state_q == P) begin
++              if (go) state_d = Q;
++            end
++            // No constant target: every branch needs one, as before
++            else if (state_q == Q) begin
++              busy = 1'b1;
++              state_d = state_q;
++            end
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= P;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module t (
++            input logic clk
++        );
++          int cyc = 0;
++          logic busy;
++          logic busy_bad;
++          logic [1:0] count;
++        
++          // Inputs as functions of the cycle, sampled at the next clock edge
++          wire rst = cyc == 0;
++          wire start = cyc == 1 || cyc == 8 || cyc == 11 || cyc == 14;
++          wire stall = cyc == 4 || cyc == 9 || cyc == 11;
++          wire done = cyc == 6 || cyc == 10 || cyc == 13;
++          wire err = cyc == 9 || cyc == 10 || cyc == 14;
++        
++          fsm_twoproc twoproc_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .stall(stall),
++              .done(done),
++              .busy(busy)
++          );
++          fsm_oneblock oneblock_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .done(done),
++              .count(count)
++          );
++          fsm_localparam localparam_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .err(err)
++          );
++          fsm_folded folded_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .err(err)
++          );
++          fsm_ternary_chain ternary_chain_u (
++              .clk(clk),
++              .rst(rst),
++              .start(start),
++              .err(err)
++          );
++          fsm_unknown_target_bad unknown_target_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start),
++              .dyn(2'd2)
++          );
++          fsm_task_bad task_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start)
++          );
++          fsm_part_select_bad part_select_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start)
++          );
++          fsm_no_target_bad no_target_bad_u (
++              .clk(clk),
++              .rst(rst),
++              .go(start),
++              .busy(busy_bad)
++          );
++        
++          always @(posedge clk) begin
++            cyc <= cyc + 1;
++            if (cyc == 20) begin
++              $write("*-* All Finished *-*\n");
++              $finish;
++            end
++          end
++        endmodule
++        
+diff --git a/test_regress/t/t_cover_fsm_ifchain_branches_fold.py b/test_regress/t/t_cover_fsm_ifchain_branches_fold.py
+new file mode 100755
+index 0000000..e2d2bf4
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_ifchain_branches_fold.py
+@@ -0,0 +1,38 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: FSM coverage arcs from if-chain branches, without line coverage
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import os
++
++import vltest_bootstrap
++
++test.scenarios('simulator')
++test.top_filename = "t/t_cover_fsm_ifchain_branches.v"
++
++# Without line coverage V3Const folds a chain that ends in else, branch bodies
++# included, into one assignment of nested conditionals. The arcs are the same
++# as in t_cover_fsm_ifchain_branches.
++test.compile(verilator_flags2=['--cc --coverage-fsm'])
++
++test.execute()
++
++test.file_grep(test.obj_dir + "/coverage.dat", r"S0->S3")
++test.file_grep(test.obj_dir + "/coverage.dat", r"DONE->LOAD")
++
++test.run(cmd=[
++    os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
++    "--annotate",
++    test.obj_dir + "/annotated",
++    "--include-reset-arcs",
++    test.obj_dir + "/coverage.dat",
++],
++         verilator_run=True)
++
++test.files_identical(test.obj_dir + "/annotated/" + test.top_filename[2:], test.golden_filename)
++
++test.passes()
+diff --git a/test_regress/t/t_cover_fsm_two_proc_multi.out b/test_regress/t/t_cover_fsm_two_proc_multi.out
+index 0fe8a30..3d9bc0b 100644
+--- a/test_regress/t/t_cover_fsm_two_proc_multi.out
++++ b/test_regress/t/t_cover_fsm_two_proc_multi.out
+@@ -508,10 +508,19 @@
+ %000001   state_t state_q;
+ %000001   state_t state_d;
+         
+-          // A nested guard without else is not a supported chain branch
++          // A nested guard without else: the branch analysis finds S0->S1, and S0
++          // keeps its state when sel is low
+  000010   always_comb begin
+  000010     state_d = state_q;
+ %000008     if (state_q == S0) begin
++        // [FSM coverage]
++%000001        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S0->S1]
++%000000        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S1->S0]
++%000001        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S1->S2]
++%000001        // [fsm_arc t.if_chain_guard_noelse_off_u.state_q::S2->S0]
++%000002        // [fsm_state t.if_chain_guard_noelse_off_u.state_q::S0]
++%000001        // [fsm_state t.if_chain_guard_noelse_off_u.state_q::S1]
++%000001        // [fsm_state t.if_chain_guard_noelse_off_u.state_q::S2]
+ %000007       if (sel) state_d = S1;
+             end
+ %000001     else if (state_q == S1) state_d = S2;
+diff --git a/test_regress/t/t_cover_fsm_two_proc_multi.v b/test_regress/t/t_cover_fsm_two_proc_multi.v
+index b1f7e87..919cc8c 100644
+--- a/test_regress/t/t_cover_fsm_two_proc_multi.v
++++ b/test_regress/t/t_cover_fsm_two_proc_multi.v
+@@ -425,7 +425,8 @@ module fsm_if_chain_guard_noelse_off (
+   state_t state_q;
+   state_t state_d;
+ 
+-  // A nested guard without else is not a supported chain branch
++  // A nested guard without else: the branch analysis finds S0->S1, and S0
++  // keeps its state when sel is low
+   always_comb begin
+     state_d = state_q;
+     if (state_q == S0) begin
+-- 
+2.53.0
+

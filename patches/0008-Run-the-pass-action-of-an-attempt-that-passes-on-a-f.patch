@@ -1,0 +1,171 @@
+From 6f35f78e31f73d16f3f8a0e35ac7eca296009a50 Mon Sep 17 00:00:00 2001
+From: jagadeeshrg-afk <263742186+jagadeeshrg-afk@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 14:13:13 +0000
+Subject: [PATCH] Run the pass action of an attempt that passes on a failing
+ edge
+
+When one attempt of an assertion fails on a clock edge and another
+passes on it, both action blocks run (IEEE 1800-2023 16.12). An
+implication with a plain boolean antecedent splits its pass action into
+vacuous and nonvacuous checks, but placed them only on the pass branch,
+so a pass on an edge where another attempt failed was lost: with one
+failing attempt, 'a |-> ##1 c' ran 17 pass actions for its 18 passing
+attempts.
+
+Give the fail branch the same pass checks, as the unsplit pass action
+already had when the assertion had a fail action. Do the same when it
+has none: an assertion with a pass action gets no default fail action,
+so its fail branch then holds only the pass checks.
+
+t_property_nfa_counts expected the lost pass; its implication now runs
+11 pass actions, one per vacuous attempt, as the sequence property there
+already counted both outcomes of one edge. Add
+t_assert_pass_fail_same_edge for both forms, with and without a fail
+action; it fails without this change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/V3AssertNfa.cpp                           | 15 ++++-
+ .../t/t_assert_pass_fail_same_edge.py         | 18 ++++++
+ test_regress/t/t_assert_pass_fail_same_edge.v | 55 +++++++++++++++++++
+ test_regress/t/t_property_nfa_counts.v        |  4 +-
+ 4 files changed, 90 insertions(+), 2 deletions(-)
+ create mode 100755 test_regress/t/t_assert_pass_fail_same_edge.py
+ create mode 100644 test_regress/t/t_assert_pass_fail_same_edge.v
+
+diff --git a/src/V3AssertNfa.cpp b/src/V3AssertNfa.cpp
+index cfb8145..7ca9a0f 100644
+--- a/src/V3AssertNfa.cpp
++++ b/src/V3AssertNfa.cpp
+@@ -3162,6 +3162,19 @@ class AssertNfaVisitor final : public VNVisitor {
+                           /*vacuous=*/false);
+         splitsp = AstNode::addNextNull<AstNodeStmt>(splitsp, nonvacuousp);
+         assertp->addPasssp(splitsp);
++        addPassChecksToFailsp(assertp, splitsp->cloneTree(true));
++    }
++
++    // One attempt may fail on the clock edge where another passes (IEEE 1800-2023
++    // 16.12), so the fail branch also runs the pass checks, ahead of the fail
++    // action. An assertion with a pass action gets no default fail action, so a
++    // fail branch holding only the pass checks drops no failure report.
++    static void addPassChecksToFailsp(AstAssert* assertp, AstNodeStmt* passChecksp) {
++        if (AstNodeStmt* const failsp = assertp->failsp()) {
++            failsp->unlinkFrBackWithNext();
++            passChecksp->addNext(failsp);
++        }
++        assertp->addFailsp(passChecksp);
+     }
+ 
+     // On a PropSpec-wrapped assertion whose NFA build failed with a semantic
+@@ -3241,7 +3254,7 @@ class AssertNfaVisitor final : public VNVisitor {
+             assertp->addPasssp(ifp);
+             // Fail-handler prefix for overlapping instances (IEEE 16.12):
+             // fires when reject=1 && match=1 in the same cycle.
+-            if (assertp->failsp()) assertp->prependFailsp(ifp->cloneTree(false));
++            addPassChecksToFailsp(assertp, ifp->cloneTree(false));
+         }
+ 
+         if (threadFailCountp) {
+diff --git a/test_regress/t/t_assert_pass_fail_same_edge.py b/test_regress/t/t_assert_pass_fail_same_edge.py
+new file mode 100755
+index 0000000..4091d7b
+--- /dev/null
++++ b/test_regress/t/t_assert_pass_fail_same_edge.py
+@@ -0,0 +1,18 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: an attempt that passes on the edge where another fails runs its pass action
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import vltest_bootstrap
++
++test.scenarios('simulator')
++
++test.compile(verilator_flags2=['--assert', '--timing'])
++
++test.execute()
++
++test.passes()
+diff --git a/test_regress/t/t_assert_pass_fail_same_edge.v b/test_regress/t/t_assert_pass_fail_same_edge.v
+new file mode 100644
+index 0000000..f0f5d0e
+--- /dev/null
++++ b/test_regress/t/t_assert_pass_fail_same_edge.v
+@@ -0,0 +1,55 @@
++// DESCRIPTION: Verilator: an attempt that passes on the edge where another fails runs its pass action
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Wilson Snyder
++// SPDX-License-Identifier: CC0-1.0
++
++// verilog_format: off
++`define stop $stop
++`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
++// verilog_format: on
++
++// IEEE 1800-2023 16.12: every attempt runs its own action block, so when one
++// attempt fails on a clock edge and another passes on it, both the fail and
++// the pass action run.
++
++module t (
++    input clk
++);
++  int cyc = 0;
++  int ref_imp = 0, ref_seq = 0;
++  int p1 = 0, f1 = 0, p2 = 0, p3 = 0, f3 = 0, p4 = 0;
++
++  wire a = cyc == 5;
++
++  always @(posedge clk) begin
++    cyc <= cyc + 1;
++    if (cyc == 20) begin
++      `checkd(p1, ref_imp - 1);
++      `checkd(f1, 1);
++      `checkd(p2, ref_imp - 1);
++      `checkd(p3, ref_seq - 2);
++      `checkd(f3, 2);
++      `checkd(p4, ref_seq - 2);
++      $write("*-* All Finished *-*\n");
++      $finish;
++    end
++  end
++
++  // Every attempt passes: counts the implication attempts
++  R1: assert property (@(posedge clk) a |-> 1'b1) ref_imp++;
++  // The attempt at cyc 5 fails at cyc 6, where the vacuous attempt at cyc 6 passes
++  S1: assert property (@(posedge clk) a |-> ##1 cyc == 99) p1++;
++  else f1++;
++  // The same with no fail action
++  S2: assert property (@(posedge clk) a |-> ##1 cyc == 99) p2++;
++
++  // Every completed attempt passes: counts the two-cycle sequence attempts
++  R3: assert property (@(posedge clk) 1'b1 ##1 1'b1) ref_seq++;
++  // The attempt at cyc 6 fails at once, where the attempt at cyc 5 passes; the
++  // attempt at cyc 7 fails at cyc 8
++  S3: assert property (@(posedge clk) cyc != 6 ##1 cyc != 8) p3++;
++  else f3++;
++  // The same with no fail action
++  S4: assert property (@(posedge clk) cyc != 6 ##1 cyc != 8) p4++;
++endmodule
+diff --git a/test_regress/t/t_property_nfa_counts.v b/test_regress/t/t_property_nfa_counts.v
+index 5e5d529..7faa299 100644
+--- a/test_regress/t/t_property_nfa_counts.v
++++ b/test_regress/t/t_property_nfa_counts.v
+@@ -167,7 +167,9 @@ module t (
+ 
+   always @(negedge clk) begin
+     if (cyc == 12) begin
+-      `checkd(imp_pass, 10);
++      // The attempt at the second edge passes vacuously on the edge where the
++      // first attempt fails, so it runs its pass action too (IEEE 1800-2023 16.12)
++      `checkd(imp_pass, 11);
+       `checkd(imp_fail, 1);
+       `checkd(chain_pass, 2);
+       `checkd(chain_fail, 11);
+-- 
+2.53.0
+

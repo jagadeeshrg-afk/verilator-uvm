@@ -1,0 +1,1330 @@
+From 3fae042459da1c4270812a1987294765667e9a0f Mon Sep 17 00:00:00 2001
+From: jagadeeshrg-afk <263742186+jagadeeshrg-afk@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 02:53:51 +0000
+Subject: [PATCH] FsmDetect: extract arcs from transitions inside case-item
+ branches
+
+The FSM coverage extractor looked only at the first statement of a case
+item: a direct constant assignment, a ternary of two constants, or an
+if/else whose arms each start with a constant assignment. Transitions in
+the common forms
+
+    S_IDLE: if (start) state_d = S_RUN;
+    S_RUN: begin
+      busy = 1'b1;
+      if (done) state_d = S_DONE;
+    end
+
+were missed, so arc coverage reported only part of a real FSM's
+transitions, and a two-process FSM with no first-statement transition was
+not detected at all.
+
+Add a small dataflow over a case item's statements that collects every
+constant the next-state variable can hold when the item ends: through
+if/else (with or without an else), nested case statements (one without a
+default may leave the value unchanged), nested ternaries, and statements
+before or after the transition. Assigning the state register itself, or
+not assigning on some path, keeps the state and adds no arc. As before,
+the item gets no arcs if some path assigns a value that is not a constant,
+writes part of the variable, calls a task (not inlined yet, so it may
+write it), or jumps.
+
+- Single-statement items keep their first-statement handling; items with
+  more statements use the new analysis first, as a later assignment can
+  change the target.
+- The same targets seed the inferred state space of non-enum FSMs, so a
+  state reached only inside a branch is still a state.
+- Two-process case candidates accept items that only the new analysis
+  supports.
+
+The arcs this adds to existing tests are all real transitions that were
+missed; no existing count changes. Update the goldens of
+t_cover_fsm_negative_extract, t_cover_fsm_sel, t_cover_fsm_sel_assign,
+t_cover_fsm_transition_shapes_multi (shared with _no_inline) and
+t_cover_fsm_two_proc_multi, and the comments that called these shapes
+unsupported.
+
+Add t_cover_fsm_case_branches: two-process, one-block and localparam FSMs
+with transitions under if/else-if chains, a nested case, a default target
+overridden under nested ifs, a nested ternary and an explicit hold, plus
+items that must stay without arcs (a non-constant target, a part-select
+write, a task call). It fails without this change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/V3FsmDetect.cpp                           | 253 ++++++++++--
+ test_regress/t/t_cover_fsm_case_branches.out  | 363 ++++++++++++++++++
+ test_regress/t/t_cover_fsm_case_branches.py   |  37 ++
+ test_regress/t/t_cover_fsm_case_branches.v    | 307 +++++++++++++++
+ .../t/t_cover_fsm_negative_extract.out        |   9 +-
+ .../t/t_cover_fsm_negative_extract.py         |   8 +-
+ test_regress/t/t_cover_fsm_negative_extract.v |   8 +-
+ test_regress/t/t_cover_fsm_sel.out            |   1 +
+ test_regress/t/t_cover_fsm_sel_assign.out     |   1 +
+ .../t/t_cover_fsm_transition_shapes_multi.out |  28 +-
+ .../t/t_cover_fsm_transition_shapes_multi.v   |   4 +-
+ test_regress/t/t_cover_fsm_two_proc_multi.out |   7 +
+ 12 files changed, 971 insertions(+), 55 deletions(-)
+ create mode 100644 test_regress/t/t_cover_fsm_case_branches.out
+ create mode 100755 test_regress/t/t_cover_fsm_case_branches.py
+ create mode 100644 test_regress/t/t_cover_fsm_case_branches.v
+
+diff --git a/src/V3FsmDetect.cpp b/src/V3FsmDetect.cpp
+index 34854e0..c78282a 100644
+--- a/src/V3FsmDetect.cpp
++++ b/src/V3FsmDetect.cpp
+@@ -443,6 +443,33 @@ struct FsmIfChainCandidate final {
+     AstNode* defaultStmtsp = nullptr;  // Optional final else body
+ };
+ 
++// One constant a case item may assign to the next-state variable
++struct FsmItemTarget final {
++    FsmStateValue value;  // Encoded target state
++    AstConst* constp = nullptr;  // Target constant
++    AstNodeAssign* assp = nullptr;  // Assignment that sets it
++};
++
++// The values a case item's body may leave in the next-state variable: its
++// distinct constant targets, and whether some path may keep the state (no
++// assignment on that path, or an explicit hold such as 'state_d = state_q').
++// A hold is a self-loop, so it never becomes an arc.
++struct FsmItemTargets final {
++    std::vector<FsmItemTarget> consts;  // Distinct targets, in source order
++    bool holds = true;  // Some path keeps the state
++
++    void addConst(const FsmItemTarget& target) {
++        for (const FsmItemTarget& existing : consts) {
++            if (existing.value == target.value) return;
++        }
++        consts.push_back(target);
++    }
++    void merge(const FsmItemTargets& other) {
++        for (const FsmItemTarget& target : other.consts) addConst(target);
++        holds = holds || other.holds;
++    }
++};
++
+ // Aliases are accepted only when they are equivalent to spelling the state
+ // comparison inline; this avoids inferring FSM semantics from arbitrary logic.
+ using FsmAliasMap = std::unordered_map<const AstVarScope*, FsmStateComparison>;
+@@ -825,7 +852,7 @@ class FsmDetectVisitor final : public VNVisitor {
+                     continue;
+                 }
+                 AstNode* const warnNodep = FsmDetectVisitor::caseSupportedTransitionNode(
+-                    casep, reg.nextVscp(), reg.inclCond());
++                    casep, reg.nextVscp(), reg.stateVscp(), reg.inclCond());
+                 if (!warnNodep) continue;
+                 match.matchedp = &reg;
+                 match.warnNodep = warnNodep;
+@@ -871,8 +898,8 @@ class FsmDetectVisitor final : public VNVisitor {
+                             stmtsp, casep, reg.stateVscp(), reg.nextVscp())) {
+                         return false;
+                     }
+-                    return FsmDetectVisitor::caseSupportedTransitionNode(casep, reg.nextVscp(),
+-                                                                         reg.inclCond());
++                    return FsmDetectVisitor::caseSupportedTransitionNode(
++                        casep, reg.nextVscp(), reg.stateVscp(), reg.inclCond());
+                 });
+         }
+     };
+@@ -1136,8 +1163,116 @@ class FsmDetectVisitor final : public VNVisitor {
+         return assp && condConstTargets(assp->rhsp(), thenValue, elseValue);
+     }
+ 
++    // Leaves of a value assigned to the next-state variable: constants, holds
++    // (the state register itself), and the variable's current values when it
++    // reads itself. Every leaf of a nested ternary counts. False for any other
++    // leaf, as the targets are then unknown.
++    static bool collectTargetLeaves(AstNodeExpr* exprp, AstNodeAssign* assp,
++                                    AstVarScope* assignVscp, AstVarScope* holdVscp,
++                                    const FsmItemTargets& current, FsmItemTargets& result) {
++        if (AstCond* const condp = VN_CAST(exprp, Cond)) {
++            return collectTargetLeaves(condp->thenp(), assp, assignVscp, holdVscp, current,
++                                       result)
++                   && collectTargetLeaves(condp->elsep(), assp, assignVscp, holdVscp, current,
++                                          result);
++        }
++        if (AstVarRef* const vrefp = VN_CAST(exprp, VarRef)) {
++            if (vrefp->varScopep() == holdVscp) {
++                result.holds = true;
++                return true;
++            }
++            if (vrefp->varScopep() != assignVscp) return false;
++            result.merge(current);
++            return true;
++        }
++        FsmItemTarget target;
++        if (constValueStatus(exprp, target.value) != ConstValueStatus::OK) return false;
++        target.constp = VN_AS(exprp, Const);
++        target.assp = assp;
++        result.addConst(target);
++        return true;
++    }
++
++    // Whether a statement that is not an assignment, if or case may change
++    // 'vscp': it writes it, or it calls a task, which is not inlined yet and
++    // may write it from the task body.
++    static bool mayWriteVar(AstNode* nodep, AstVarScope* vscp) {
++        return nodep->exists([vscp](const AstNode* np) {
++            if (VN_IS(np, StmtExpr)) return true;
++            const AstVarRef* const refp = VN_CAST(np, VarRef);
++            return refp && refp->varScopep() == vscp && refp->access().isWriteOrRW();
++        });
++    }
++
++    // Values the next-state variable may hold after 'stmtsp' runs, starting
++    // from 'targets'. Assignments may be anywhere in the statement list, under
++    // if/else and under nested case statements. False when some path assigns a
++    // value that is neither a constant nor a hold, writes only part of the
++    // variable, or jumps; the item's targets are then unknown.
++    static bool collectItemTargets(AstNode* stmtsp, AstVarScope* assignVscp,
++                                   AstVarScope* holdVscp, FsmItemTargets& targets,
++                                   AstNodeAssign*& firstAsspr) {
++        for (AstNode* nodep = stmtsp; nodep; nodep = nodep->nextp()) {
++            if (isIgnorableStmt(nodep)) continue;
++            if (AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign)) {
++                AstVarRef* const lhsp = VN_CAST(assp->lhsp(), VarRef);
++                if (!lhsp || lhsp->varScopep() != assignVscp) {
++                    if (mayWriteVar(assp->lhsp(), assignVscp)) return false;
++                    continue;
++                }
++                FsmItemTargets assigned;
++                assigned.holds = false;
++                if (!collectTargetLeaves(assp->rhsp(), assp, assignVscp, holdVscp, targets,
++                                         assigned)) {
++                    return false;
++                }
++                if (!firstAsspr && !assigned.consts.empty()) firstAsspr = assp;
++                targets = assigned;
++            } else if (AstIf* const ifp = VN_CAST(nodep, If)) {
++                FsmItemTargets elseTargets = targets;
++                if (!collectItemTargets(ifp->thensp(), assignVscp, holdVscp, targets, firstAsspr)
++                    || !collectItemTargets(ifp->elsesp(), assignVscp, holdVscp, elseTargets,
++                                           firstAsspr)) {
++                    return false;
++                }
++                targets.merge(elseTargets);
++            } else if (AstCase* const casep = VN_CAST(nodep, Case)) {
++                FsmItemTargets merged;
++                merged.holds = false;
++                bool hasDefault = false;
++                for (AstCaseItem* const itemp : casep->itemspList()) {
++                    hasDefault = hasDefault || itemp->isDefault();
++                    FsmItemTargets itemTargets = targets;
++                    if (!collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, itemTargets,
++                                            firstAsspr)) {
++                        return false;
++                    }
++                    merged.merge(itemTargets);
++                }
++                // Without a default, no item may match
++                if (!hasDefault) merged.merge(targets);
++                targets = merged;
++            } else if (VN_IS(nodep, JumpGo) || mayWriteVar(nodep, assignVscp)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    // Constant targets of a case item whose transitions are written under
++    // if/else, nested case statements or ternaries, or among other statements.
++    // False if some target is unknown, or there is no constant target.
++    static bool caseItemTargets(AstCaseItem* itemp, AstVarScope* assignVscp,
++                                AstVarScope* holdVscp, FsmItemTargets& targets,
++                                AstNodeAssign*& firstAsspr) {
++        targets = FsmItemTargets{};
++        firstAsspr = nullptr;
++        return collectItemTargets(itemp->stmtsp(), assignVscp, holdVscp, targets, firstAsspr)
++               && !targets.consts.empty();
++    }
++
+     static AstNode* caseItemSupportedArcNode(AstCaseItem* itemp, AstVarScope* stateVscp,
+-                                             bool inclCond) {
++                                             AstVarScope* holdVscp, bool inclCond) {
+         if (itemp->isDefault()) {
+             if (!inclCond) return nullptr;
+         }
+@@ -1154,15 +1289,20 @@ class FsmDetectVisitor final : public VNVisitor {
+         if (ifStateConstAssign(itemp->stmtsp(), stateVscp, thenValue, elseValue)) {
+             return singleMeaningfulBranch(itemp->stmtsp());
+         }
++        FsmItemTargets targets;
++        AstNodeAssign* firstAssp = nullptr;
++        if (caseItemTargets(itemp, stateVscp, holdVscp, targets, firstAssp)) return firstAssp;
+         return nullptr;
+     }
+ 
+     // Combinational transition blocks are paired only through supported case
+-    // items that assign to the recorded next-state variable.
++    // items that assign to the recorded next-state variable. 'holdVscp' is the
++    // state register: assigning it to the next-state variable keeps the state.
+     static AstNode* caseSupportedTransitionNode(AstCase* casep, AstVarScope* stateVscp,
+-                                                bool inclCond) {
++                                                AstVarScope* holdVscp, bool inclCond) {
+         for (AstCaseItem* const itemp : casep->itemspList()) {
+-            if (AstNode* const nodep = caseItemSupportedArcNode(itemp, stateVscp, inclCond))
++            if (AstNode* const nodep
++                = caseItemSupportedArcNode(itemp, stateVscp, holdVscp, inclCond))
+                 return nodep;
+         }
+         return nullptr;
+@@ -1656,15 +1796,24 @@ class FsmDetectVisitor final : public VNVisitor {
+                                   FsmStateSpace& stateSpace) {
+         return collectStateSpaceFromValues(
+             casep, stateVscp, resetArcs, stateSpace,
+-            [casep, assignVscp, &stateSpace](const auto& visitValuep) {
++            [casep, stateVscp, assignVscp, &stateSpace](const auto& visitValuep) {
+                 for (AstCaseItem* const itemp : casep->itemspList()) {
+                     if (!itemp->isDefault()) {
+                         for (AstNodeExpr* const condp : itemp->condspList()) {
+                             if (!visitValuep(condp)) return false;
+                         }
+                     }
+-                    if (AstNodeAssign* const assp
+-                        = directStateAssign(itemp->stmtsp(), assignVscp)) {
++                    // The same targets emitCaseItemArcs uses: the direct forms
++                    // for a single statement, otherwise every assigned constant
++                    AstNodeAssign* const assp = directStateAssign(itemp->stmtsp(), assignVscp);
++                    FsmItemTargets targets;
++                    AstNodeAssign* firstAssp = nullptr;
++                    if (!(assp && singleMeaningfulStmt(itemp->stmtsp()))
++                        && caseItemTargets(itemp, assignVscp, stateVscp, targets, firstAssp)) {
++                        for (const FsmItemTarget& target : targets.consts) {
++                            if (!visitValuep(target.constp)) return false;
++                        }
++                    } else if (assp) {
+                         FsmStateValue thenValue;
+                         FsmStateValue elseValue;
+                         AstCond* const condp = VN_CAST(assp->rhsp(), Cond);
+@@ -1720,26 +1869,11 @@ class FsmDetectVisitor final : public VNVisitor {
+             });
+     }
+ 
+-    // Extract supported case-item transitions in one place so the conservative
+-    // policy for direct and ternary forms stays consistent. The false exits in
+-    // this helper are deliberate subset boundaries: they document shapes we do
+-    // not yet model in this PR and that future FSM-detection work may widen.
+-    static bool emitCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
+-                                 const FsmStateSpace& stateSpace, bool inclCond) {
+-        std::vector<std::pair<string, FsmStateValue>> froms;
+-        if (itemp->isDefault()) {
+-            if (!inclCond) return false;
+-            froms.emplace_back("default", FsmStateValue{});
+-        } else {
+-            for (AstNodeExpr* const condp : itemp->condspList()) {
+-                FsmStateValue value;
+-                if (constValueStatus(condp, value) != ConstValueStatus::OK) continue;
+-                if (!validateKnownStateValue(condp, stateSpace, value, "source")) return true;
+-                froms.emplace_back(labelForValue(stateSpace.labels, value), value);
+-            }
+-            if (froms.empty()) return false;
+-        }
+-
++    // The direct, ternary and if/else forms of a case item, which look only at
++    // its first statement. False if the item has none of these forms.
++    static bool emitSimpleCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
++                                       const FsmStateSpace& stateSpace,
++                                       const std::vector<std::pair<string, FsmStateValue>>& froms) {
+         if (AstNodeAssign* const assp = directStateAssign(itemp->stmtsp(), stateVscp)) {
+             FsmStateValue toValue;
+             const ConstValueStatus status = constValueStatus(assp->rhsp(), toValue);
+@@ -1773,6 +1907,63 @@ class FsmDetectVisitor final : public VNVisitor {
+         return false;
+     }
+ 
++    // Every constant the item may assign: under if/else, nested case statements
++    // and ternaries, and among other statements. False if a target is unknown.
++    static bool emitAssignedCaseItemArcs(
++        FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp, AstVarScope* holdVscp,
++        const FsmStateSpace& stateSpace,
++        const std::vector<std::pair<string, FsmStateValue>>& froms) {
++        FsmItemTargets targets;
++        AstNodeAssign* firstAssp = nullptr;
++        if (!caseItemTargets(itemp, stateVscp, holdVscp, targets, firstAssp)) return false;
++        for (const FsmItemTarget& target : targets.consts) {
++            if (!validateKnownStateValue(target.assp, stateSpace, target.value, "target")) {
++                return true;
++            }
++        }
++        // A target reached on every path is unconditional
++        const bool isCond = targets.holds || targets.consts.size() > 1;
++        for (const FsmItemTarget& target : targets.consts) {
++            for (const std::pair<string, FsmStateValue>& from : froms) {
++                graph.addArc(from.second, target.value, false, isCond, itemp->isDefault(),
++                             target.assp->fileline());
++            }
++        }
++        return true;
++    }
++
++    // Extract supported case-item transitions in one place so the conservative
++    // policy for each form stays consistent. The false exits in this helper
++    // are deliberate subset boundaries: they document shapes we do not yet
++    // model and that future FSM-detection work may widen.
++    static bool emitCaseItemArcs(FsmGraph& graph, AstCaseItem* itemp, AstVarScope* stateVscp,
++                                 AstVarScope* holdVscp, const FsmStateSpace& stateSpace,
++                                 bool inclCond) {
++        std::vector<std::pair<string, FsmStateValue>> froms;
++        if (itemp->isDefault()) {
++            if (!inclCond) return false;
++            froms.emplace_back("default", FsmStateValue{});
++        } else {
++            for (AstNodeExpr* const condp : itemp->condspList()) {
++                FsmStateValue value;
++                if (constValueStatus(condp, value) != ConstValueStatus::OK) continue;
++                if (!validateKnownStateValue(condp, stateSpace, value, "source")) return true;
++                froms.emplace_back(labelForValue(stateSpace.labels, value), value);
++            }
++            if (froms.empty()) return false;
++        }
++
++        // The first-statement forms are exact for a single statement; with
++        // more statements a later assignment may change the target
++        if (singleMeaningfulStmt(itemp->stmtsp())) {
++            return emitSimpleCaseItemArcs(graph, itemp, stateVscp, stateSpace, froms)
++                   || emitAssignedCaseItemArcs(graph, itemp, stateVscp, holdVscp, stateSpace,
++                                               froms);
++        }
++        return emitAssignedCaseItemArcs(graph, itemp, stateVscp, holdVscp, stateSpace, froms)
++               || emitSimpleCaseItemArcs(graph, itemp, stateVscp, stateSpace, froms);
++    }
++
+     static void emitBranchArcs(FsmGraph& graph, const FsmIfBranch& branch, AstVarScope* stateVscp,
+                                const FsmStateSpace& stateSpace) {
+         // Arcs are reported at the assignment, or the branch body for a guarded
+@@ -1862,7 +2053,7 @@ class FsmDetectVisitor final : public VNVisitor {
+             addResetArcs(*entry.graphp, reg.resetArcs(), stateSpace);
+         }
+         for (AstCaseItem* const itemp : casep->itemspList()) {
+-            emitCaseItemArcs(*entry.graphp, itemp, assignVscp, stateSpace,
++            emitCaseItemArcs(*entry.graphp, itemp, assignVscp, stateVscp, stateSpace,
+                              entry.graphp->inclCond());
+         }
+     }
+diff --git a/test_regress/t/t_cover_fsm_case_branches.out b/test_regress/t/t_cover_fsm_case_branches.out
+new file mode 100644
+index 0000000..b04954d
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_case_branches.out
+@@ -0,0 +1,363 @@
++//      // verilator_coverage annotation
++        // DESCRIPTION: Verilator: FSM coverage arcs from transitions inside case-item branches
++        //
++        // This file ONLY is placed under the Creative Commons Public Domain.
++        // SPDX-FileCopyrightText: 2026 Wilson Snyder
++        // SPDX-License-Identifier: CC0-1.0
++        
++        // Transitions written under if/else, under a nested case, as nested ternaries,
++        // or after other statements in a case item all become arcs. Items whose
++        // targets cannot be known (a non-constant target, a write to part of the
++        // next-state variable, a task call) still get no arcs.
++        
++        module fsm_twoproc (
++            input logic clk,
++            input logic rst_n,
++            input logic start,
++            input logic stop,
++            input logic [1:0] cmd,
++            output logic busy
++        );
++          typedef enum logic [2:0] {
++            IDLE = 3'd0,
++            LOAD = 3'd1,
++            RUN = 3'd2,
++            WAIT = 3'd3,
++            DONE = 3'd4
++          } state_t;
++        
++          state_t state_q, state_d;
++          logic [3:0] cnt_q, cnt_d;
++        
++          always_comb begin
++            state_d = state_q;
++            cnt_d = cnt_q;
++            busy = 1'b0;
++%000004     case (state_q)
++        // [FSM coverage]
++%000001        // [fsm_arc t.twoproc_u.state_q::DONE->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::DONE->LOAD]
++%000003        // [fsm_arc t.twoproc_u.state_q::IDLE->LOAD]
++%000001        // [fsm_arc t.twoproc_u.state_q::LOAD->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::LOAD->RUN]
++%000002        // [fsm_arc t.twoproc_u.state_q::LOAD->WAIT]
++%000001        // [fsm_arc t.twoproc_u.state_q::RUN->DONE]
++%000001        // [fsm_arc t.twoproc_u.state_q::RUN->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->DONE]
++%000000        // [fsm_arc t.twoproc_u.state_q::WAIT->IDLE]
++%000001        // [fsm_arc t.twoproc_u.state_q::WAIT->RUN]
++%000002        // [fsm_state t.twoproc_u.state_q::DONE]
++%000004        // [fsm_state t.twoproc_u.state_q::IDLE]
++%000004        // [fsm_state t.twoproc_u.state_q::LOAD]
++%000002        // [fsm_state t.twoproc_u.state_q::RUN]
++%000002        // [fsm_state t.twoproc_u.state_q::WAIT]
++              IDLE: begin
++                // Another statement first, then an if with no else
++                cnt_d = 4'd0;
++                if (start) state_d = LOAD;
++              end
++              LOAD: begin
++                busy = 1'b1;
++                // A nested case on another signal
++                case (cmd)
++                  2'd0: state_d = RUN;
++                  2'd1: begin
++                    cnt_d = 4'd2;
++                    state_d = WAIT;
++                  end
++                  default: state_d = IDLE;
++                endcase
++              end
++              RUN: begin
++                busy = 1'b1;
++                // An if/else-if chain with several statements per branch, and a hold
++                if (stop) begin
++                  cnt_d = 4'd0;
++                  state_d = IDLE;
++                end
++                else if (cnt_q == 4'd3) begin
++                  cnt_d = 4'd0;
++                  state_d = DONE;
++                end
++                else begin
++                  cnt_d = cnt_q + 4'd1;
++                  state_d = state_q;
++                end
++              end
++              WAIT: begin
++                // A default target, overridden under nested ifs
++                state_d = RUN;
++                if (cnt_q != 4'd0) begin
++                  cnt_d = cnt_q - 4'd1;
++                  if (stop) state_d = DONE;
++                  else state_d = WAIT;
++                end
++              end
++              // A nested ternary
++              DONE: state_d = start ? LOAD : stop ? DONE : IDLE;
++              default: state_d = IDLE;
++            endcase
++          end
++        
++          always_ff @(posedge clk or negedge rst_n) begin
++            if (!rst_n) begin
++              state_q <= IDLE;
++              cnt_q <= 4'd0;
++            end
++            else begin
++              state_q <= state_d;
++              cnt_q <= cnt_d;
++            end
++          end
++        endmodule
++        
++        module fsm_oneblock (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            input logic [1:0] sel,
++            output logic [1:0] seen
++        );
++          typedef enum logic [1:0] {
++            A = 2'd0,
++            B = 2'd1,
++            C = 2'd2
++          } state_t;
++        
++          state_t state;
++        
++          always_ff @(posedge clk) begin
++            if (rst) begin
++              state <= A;
++            end
++            else begin
++%000003       case (state)
++        // [FSM coverage]
++%000003        // [fsm_arc t.oneblock_u.state::A->B]
++%000001        // [fsm_arc t.oneblock_u.state::B->A]
++%000001        // [fsm_arc t.oneblock_u.state::B->C]
++%000001        // [fsm_arc t.oneblock_u.state::C->A]
++%000003        // [fsm_state t.oneblock_u.state::A]
++%000003        // [fsm_state t.oneblock_u.state::B]
++%000001        // [fsm_state t.oneblock_u.state::C]
++                A: begin
++                  seen <= 2'd0;
++                  if (go) state <= B;
++                end
++                B: begin
++                  seen <= sel;
++                  if (sel == 2'd1) state <= C;
++                  else if (sel == 2'd2) state <= A;
++                end
++                C: begin
++                  seen <= 2'd3;
++                  // A ternary whose other leaf holds the state
++                  state <= go ? A : state;
++                end
++                default: state <= A;
++              endcase
++            end
++          end
++        endmodule
++        
++        module fsm_localparam (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            input logic abort,
++            output logic flag
++        );
++          localparam logic [1:0] IDLE = 2'd0;
++          localparam logic [1:0] BUSY = 2'd1;
++          localparam logic [1:0] DONE = 2'd2;
++          localparam logic [1:0] FAIL = 2'd3;
++        
++          logic [1:0] state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++            flag = 1'b0;
++%000004     case (state_q)
++        // [FSM coverage]
++%000002        // [fsm_arc t.localparam_u.state_q::BUSY->DONE]
++%000001        // [fsm_arc t.localparam_u.state_q::BUSY->FAIL]
++%000000        // [fsm_arc t.localparam_u.state_q::BUSY->IDLE]
++%000002        // [fsm_arc t.localparam_u.state_q::DONE->IDLE]
++%000001        // [fsm_arc t.localparam_u.state_q::FAIL->IDLE]
++%000003        // [fsm_arc t.localparam_u.state_q::IDLE->BUSY]
++%000003        // [fsm_state t.localparam_u.state_q::BUSY]
++%000002        // [fsm_state t.localparam_u.state_q::DONE]
++%000001        // [fsm_state t.localparam_u.state_q::FAIL]
++%000004        // [fsm_state t.localparam_u.state_q::IDLE]
++              IDLE: begin
++                flag = 1'b1;
++                if (go) state_d = BUSY;
++              end
++              BUSY: begin
++                // FAIL is only ever a nested target, so it must still be a state
++                if (!go) state_d = DONE;
++                else if (abort) state_d = FAIL;
++              end
++              DONE: state_d = IDLE;
++              default: state_d = IDLE;
++            endcase
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= IDLE;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_unknown_targets (
++            input logic clk,
++            input logic rst,
++            input logic go,
++            input logic [1:0] dyn
++        );
++          typedef enum logic [1:0] {
++            P = 2'd0,
++            Q = 2'd1,
++            R = 2'd2,
++            S = 2'd3
++          } state_t;
++        
++          state_t state_q, state_d;
++        
++          task automatic pick(output state_t s);
++            s = R;
++          endtask
++        
++          always_comb begin
++            state_d = state_q;
++~000011     case (state_q)
++        // [FSM coverage]
++%000001        // [fsm_arc t.unknown_u.state_q::P->Q]
++%000000        // [fsm_arc t.unknown_u.state_q::Q->P]
++%000000        // [fsm_arc t.unknown_u.state_q::R->P]
++ 000011        // [fsm_arc t.unknown_u.state_q::R->S]
++%000000        // [fsm_arc t.unknown_u.state_q::S->P]
++%000001        // [fsm_state t.unknown_u.state_q::P]
++%000001        // [fsm_state t.unknown_u.state_q::Q]
++ 000011        // [fsm_state t.unknown_u.state_q::R]
++ 000011        // [fsm_state t.unknown_u.state_q::S]
++              // Supported, so the FSM is detected; only P->Q and R->S become arcs
++              P: if (go) state_d = Q;
++              // A non-constant target on one path
++              Q: begin
++                if (go) state_d = state_t'(dyn);
++                else state_d = R;
++              end
++              R: state_d = S;
++              // A task call, which may write the next-state variable
++              S: pick(state_d);
++              default: state_d = P;
++            endcase
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= P;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module fsm_part_select (
++            input logic clk,
++            input logic rst,
++            input logic go
++        );
++          localparam logic [1:0] P = 2'd0;
++          localparam logic [1:0] Q = 2'd1;
++          localparam logic [1:0] R = 2'd2;
++        
++          logic [1:0] state_q, state_d;
++        
++          always_comb begin
++            state_d = state_q;
++%000004     case (state_q)
++        // [FSM coverage]
++%000003        // [fsm_arc t.part_select_u.state_q::P->Q]
++%000000        // [fsm_arc t.part_select_u.state_q::Q->P]
++%000003        // [fsm_arc t.part_select_u.state_q::Q->R]
++%000003        // [fsm_arc t.part_select_u.state_q::R->P]
++%000004        // [fsm_state t.part_select_u.state_q::P]
++%000003        // [fsm_state t.part_select_u.state_q::Q]
++%000003        // [fsm_state t.part_select_u.state_q::R]
++              // Supported, so the FSM is detected; only P->Q and Q->R become arcs
++              P: if (go) state_d = Q;
++              Q: state_d = R;
++              // A write to part of the next-state variable
++              R: begin
++                state_d[1] = 1'b0;
++                if (go) state_d = P;
++              end
++              default: state_d = P;
++            endcase
++          end
++        
++          always_ff @(posedge clk) begin
++            if (rst) state_q <= P;
++            else state_q <= state_d;
++          end
++        endmodule
++        
++        module t (
++            input logic clk
++        );
++          int cyc = 0;
++          logic busy;
++          logic flag;
++          logic [1:0] seen;
++        
++          // Inputs as functions of the cycle, sampled at the next clock edge
++          wire rst_n = cyc != 0;
++          wire rst = cyc == 0;
++          wire start = cyc == 2 || cyc == 10 || cyc == 14 || cyc == 16;
++          wire stop = cyc == 8 || cyc == 13 || cyc == 21;
++          wire [1:0] cmd = (cyc == 11 || cyc == 17) ? 2'd1 : cyc == 15 ? 2'd2 : 2'd0;
++          wire go = cyc == 2 || cyc == 6 || cyc == 7 || cyc == 12 || cyc == 13;
++          wire [1:0] sel = cyc == 4 ? 2'd1 : cyc == 8 ? 2'd2 : 2'd0;
++        
++          fsm_twoproc twoproc_u (
++              .clk(clk),
++              .rst_n(rst_n),
++              .start(start),
++              .stop(stop),
++              .cmd(cmd),
++              .busy(busy)
++          );
++          fsm_oneblock oneblock_u (
++              .clk(clk),
++              .rst(rst),
++              .go(go),
++              .sel(sel),
++              .seen(seen)
++          );
++          fsm_localparam localparam_u (
++              .clk(clk),
++              .rst(rst),
++              .go(go),
++              .abort(stop),
++              .flag(flag)
++          );
++          fsm_unknown_targets unknown_u (
++              .clk(clk),
++              .rst(rst),
++              .go(go),
++              .dyn(2'd3)
++          );
++          fsm_part_select part_select_u (
++              .clk(clk),
++              .rst(rst),
++              .go(go)
++          );
++        
++          always @(posedge clk) begin
++            cyc <= cyc + 1;
++            if (cyc == 24) begin
++              $write("*-* All Finished *-*\n");
++              $finish;
++            end
++          end
++        endmodule
++        
+diff --git a/test_regress/t/t_cover_fsm_case_branches.py b/test_regress/t/t_cover_fsm_case_branches.py
+new file mode 100755
+index 0000000..e353a7b
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_case_branches.py
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: FSM coverage arcs from transitions inside case-item branches
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import os
++
++import vltest_bootstrap
++
++test.scenarios('simulator')
++
++test.compile(verilator_flags2=['--cc --coverage-fsm'])
++
++test.execute()
++
++# Check the fresh coverage data for arcs that only exist under a branch: an
++# annotated file left over from an earlier run would hide missing arcs.
++test.file_grep(test.obj_dir + "/coverage.dat", r"RUN->DONE")
++test.file_grep(test.obj_dir + "/coverage.dat", r"LOAD->WAIT")
++test.file_grep(test.obj_dir + "/coverage.dat", r"BUSY->FAIL")
++
++test.run(cmd=[
++    os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
++    "--annotate",
++    test.obj_dir + "/annotated",
++    "--include-reset-arcs",
++    test.obj_dir + "/coverage.dat",
++],
++         verilator_run=True)
++
++test.files_identical(test.obj_dir + "/annotated/" + test.name + ".v", test.golden_filename)
++
++test.passes()
+diff --git a/test_regress/t/t_cover_fsm_case_branches.v b/test_regress/t/t_cover_fsm_case_branches.v
+new file mode 100644
+index 0000000..3586361
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_case_branches.v
+@@ -0,0 +1,307 @@
++// DESCRIPTION: Verilator: FSM coverage arcs from transitions inside case-item branches
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Wilson Snyder
++// SPDX-License-Identifier: CC0-1.0
++
++// Transitions written under if/else, under a nested case, as nested ternaries,
++// or after other statements in a case item all become arcs. Items whose
++// targets cannot be known (a non-constant target, a write to part of the
++// next-state variable, a task call) still get no arcs.
++
++module fsm_twoproc (
++    input logic clk,
++    input logic rst_n,
++    input logic start,
++    input logic stop,
++    input logic [1:0] cmd,
++    output logic busy
++);
++  typedef enum logic [2:0] {
++    IDLE = 3'd0,
++    LOAD = 3'd1,
++    RUN = 3'd2,
++    WAIT = 3'd3,
++    DONE = 3'd4
++  } state_t;
++
++  state_t state_q, state_d;
++  logic [3:0] cnt_q, cnt_d;
++
++  always_comb begin
++    state_d = state_q;
++    cnt_d = cnt_q;
++    busy = 1'b0;
++    case (state_q)
++      IDLE: begin
++        // Another statement first, then an if with no else
++        cnt_d = 4'd0;
++        if (start) state_d = LOAD;
++      end
++      LOAD: begin
++        busy = 1'b1;
++        // A nested case on another signal
++        case (cmd)
++          2'd0: state_d = RUN;
++          2'd1: begin
++            cnt_d = 4'd2;
++            state_d = WAIT;
++          end
++          default: state_d = IDLE;
++        endcase
++      end
++      RUN: begin
++        busy = 1'b1;
++        // An if/else-if chain with several statements per branch, and a hold
++        if (stop) begin
++          cnt_d = 4'd0;
++          state_d = IDLE;
++        end
++        else if (cnt_q == 4'd3) begin
++          cnt_d = 4'd0;
++          state_d = DONE;
++        end
++        else begin
++          cnt_d = cnt_q + 4'd1;
++          state_d = state_q;
++        end
++      end
++      WAIT: begin
++        // A default target, overridden under nested ifs
++        state_d = RUN;
++        if (cnt_q != 4'd0) begin
++          cnt_d = cnt_q - 4'd1;
++          if (stop) state_d = DONE;
++          else state_d = WAIT;
++        end
++      end
++      // A nested ternary
++      DONE: state_d = start ? LOAD : stop ? DONE : IDLE;
++      default: state_d = IDLE;
++    endcase
++  end
++
++  always_ff @(posedge clk or negedge rst_n) begin
++    if (!rst_n) begin
++      state_q <= IDLE;
++      cnt_q <= 4'd0;
++    end
++    else begin
++      state_q <= state_d;
++      cnt_q <= cnt_d;
++    end
++  end
++endmodule
++
++module fsm_oneblock (
++    input logic clk,
++    input logic rst,
++    input logic go,
++    input logic [1:0] sel,
++    output logic [1:0] seen
++);
++  typedef enum logic [1:0] {
++    A = 2'd0,
++    B = 2'd1,
++    C = 2'd2
++  } state_t;
++
++  state_t state;
++
++  always_ff @(posedge clk) begin
++    if (rst) begin
++      state <= A;
++    end
++    else begin
++      case (state)
++        A: begin
++          seen <= 2'd0;
++          if (go) state <= B;
++        end
++        B: begin
++          seen <= sel;
++          if (sel == 2'd1) state <= C;
++          else if (sel == 2'd2) state <= A;
++        end
++        C: begin
++          seen <= 2'd3;
++          // A ternary whose other leaf holds the state
++          state <= go ? A : state;
++        end
++        default: state <= A;
++      endcase
++    end
++  end
++endmodule
++
++module fsm_localparam (
++    input logic clk,
++    input logic rst,
++    input logic go,
++    input logic abort,
++    output logic flag
++);
++  localparam logic [1:0] IDLE = 2'd0;
++  localparam logic [1:0] BUSY = 2'd1;
++  localparam logic [1:0] DONE = 2'd2;
++  localparam logic [1:0] FAIL = 2'd3;
++
++  logic [1:0] state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    flag = 1'b0;
++    case (state_q)
++      IDLE: begin
++        flag = 1'b1;
++        if (go) state_d = BUSY;
++      end
++      BUSY: begin
++        // FAIL is only ever a nested target, so it must still be a state
++        if (!go) state_d = DONE;
++        else if (abort) state_d = FAIL;
++      end
++      DONE: state_d = IDLE;
++      default: state_d = IDLE;
++    endcase
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= IDLE;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_unknown_targets (
++    input logic clk,
++    input logic rst,
++    input logic go,
++    input logic [1:0] dyn
++);
++  typedef enum logic [1:0] {
++    P = 2'd0,
++    Q = 2'd1,
++    R = 2'd2,
++    S = 2'd3
++  } state_t;
++
++  state_t state_q, state_d;
++
++  task automatic pick(output state_t s);
++    s = R;
++  endtask
++
++  always_comb begin
++    state_d = state_q;
++    case (state_q)
++      // Supported, so the FSM is detected; only P->Q and R->S become arcs
++      P: if (go) state_d = Q;
++      // A non-constant target on one path
++      Q: begin
++        if (go) state_d = state_t'(dyn);
++        else state_d = R;
++      end
++      R: state_d = S;
++      // A task call, which may write the next-state variable
++      S: pick(state_d);
++      default: state_d = P;
++    endcase
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= P;
++    else state_q <= state_d;
++  end
++endmodule
++
++module fsm_part_select (
++    input logic clk,
++    input logic rst,
++    input logic go
++);
++  localparam logic [1:0] P = 2'd0;
++  localparam logic [1:0] Q = 2'd1;
++  localparam logic [1:0] R = 2'd2;
++
++  logic [1:0] state_q, state_d;
++
++  always_comb begin
++    state_d = state_q;
++    case (state_q)
++      // Supported, so the FSM is detected; only P->Q and Q->R become arcs
++      P: if (go) state_d = Q;
++      Q: state_d = R;
++      // A write to part of the next-state variable
++      R: begin
++        state_d[1] = 1'b0;
++        if (go) state_d = P;
++      end
++      default: state_d = P;
++    endcase
++  end
++
++  always_ff @(posedge clk) begin
++    if (rst) state_q <= P;
++    else state_q <= state_d;
++  end
++endmodule
++
++module t (
++    input logic clk
++);
++  int cyc = 0;
++  logic busy;
++  logic flag;
++  logic [1:0] seen;
++
++  // Inputs as functions of the cycle, sampled at the next clock edge
++  wire rst_n = cyc != 0;
++  wire rst = cyc == 0;
++  wire start = cyc == 2 || cyc == 10 || cyc == 14 || cyc == 16;
++  wire stop = cyc == 8 || cyc == 13 || cyc == 21;
++  wire [1:0] cmd = (cyc == 11 || cyc == 17) ? 2'd1 : cyc == 15 ? 2'd2 : 2'd0;
++  wire go = cyc == 2 || cyc == 6 || cyc == 7 || cyc == 12 || cyc == 13;
++  wire [1:0] sel = cyc == 4 ? 2'd1 : cyc == 8 ? 2'd2 : 2'd0;
++
++  fsm_twoproc twoproc_u (
++      .clk(clk),
++      .rst_n(rst_n),
++      .start(start),
++      .stop(stop),
++      .cmd(cmd),
++      .busy(busy)
++  );
++  fsm_oneblock oneblock_u (
++      .clk(clk),
++      .rst(rst),
++      .go(go),
++      .sel(sel),
++      .seen(seen)
++  );
++  fsm_localparam localparam_u (
++      .clk(clk),
++      .rst(rst),
++      .go(go),
++      .abort(stop),
++      .flag(flag)
++  );
++  fsm_unknown_targets unknown_u (
++      .clk(clk),
++      .rst(rst),
++      .go(go),
++      .dyn(2'd3)
++  );
++  fsm_part_select part_select_u (
++      .clk(clk),
++      .rst(rst),
++      .go(go)
++  );
++
++  always @(posedge clk) begin
++    cyc <= cyc + 1;
++    if (cyc == 24) begin
++      $write("*-* All Finished *-*\n");
++      $finish;
++    end
++  end
++endmodule
+diff --git a/test_regress/t/t_cover_fsm_negative_extract.out b/test_regress/t/t_cover_fsm_negative_extract.out
+index 476280b..ddb2bf1 100644
+--- a/test_regress/t/t_cover_fsm_negative_extract.out
++++ b/test_regress/t/t_cover_fsm_negative_extract.out
+@@ -586,10 +586,10 @@
+           end
+ 
+           // The grouped S0/dyn_case arm keeps the supported S0 baseline while the
+-          // non-constant case item is skipped. The S1 and default arms are
+-          // deliberately unsupported extractor shapes: one has two meaningful
+-          // statements, the other writes a different lhs first. Coverage should ignore
+-          // those arcs rather than guessing.
++          // non-constant case item is skipped. The S1 arm has two meaningful
++          // statements, so the first-statement forms miss it and the branch analysis
++          // models it. The default arm writes a different lhs first and, without
++          // fsm_arc_include_cond, gets no arcs.
+           always_ff @(posedge clk) begin
+             if (cyc == 0) begin
+               state <= S0;
+@@ -598,6 +598,7 @@
+ %000002       case (state)
+         // [FSM coverage]
+ %000002        // [fsm_arc t.state::S0->S1]
++%000002        // [fsm_arc t.state::S1->S2]
+ %000002        // [fsm_state t.state::S0]
+ %000002        // [fsm_state t.state::S1]
+ %000002        // [fsm_state t.state::S2]
+diff --git a/test_regress/t/t_cover_fsm_negative_extract.py b/test_regress/t/t_cover_fsm_negative_extract.py
+index de42b16..cbe68d4 100755
+--- a/test_regress/t/t_cover_fsm_negative_extract.py
++++ b/test_regress/t/t_cover_fsm_negative_extract.py
+@@ -14,10 +14,10 @@ import vltest_bootstrap
+ test.scenarios('simulator')
+ 
+ # This test is intentionally "half supported": one case item is a simple
+-# direct state assignment, while the others use shapes the extractor should
+-# ignore (multiple meaningful statements or assignment to a non-state lhs).
+-# That lets us hit the conservative negative branches in directStateAssign()
+-# and singleMeaningfulStmt() without changing user-visible behavior.
++# direct state assignment, one has two meaningful statements (modeled by the
++# branch analysis, not the first-statement forms), and the default item
++# assigns a non-state lhs first. That hits the conservative negative branches
++# in directStateAssign() and singleMeaningfulStmt().
+ test.compile(verilator_flags2=['--cc --coverage-fsm'])
+ 
+ test.execute()
+diff --git a/test_regress/t/t_cover_fsm_negative_extract.v b/test_regress/t/t_cover_fsm_negative_extract.v
+index aeb121c..4bed90c 100644
+--- a/test_regress/t/t_cover_fsm_negative_extract.v
++++ b/test_regress/t/t_cover_fsm_negative_extract.v
+@@ -580,10 +580,10 @@ module t (
+   end
+ 
+   // The grouped S0/dyn_case arm keeps the supported S0 baseline while the
+-  // non-constant case item is skipped. The S1 and default arms are
+-  // deliberately unsupported extractor shapes: one has two meaningful
+-  // statements, the other writes a different lhs first. Coverage should ignore
+-  // those arcs rather than guessing.
++  // non-constant case item is skipped. The S1 arm has two meaningful
++  // statements, so the first-statement forms miss it and the branch analysis
++  // models it. The default arm writes a different lhs first and, without
++  // fsm_arc_include_cond, gets no arcs.
+   always_ff @(posedge clk) begin
+     if (cyc == 0) begin
+       state <= S0;
+diff --git a/test_regress/t/t_cover_fsm_sel.out b/test_regress/t/t_cover_fsm_sel.out
+index cc0dc90..d62a8fe 100644
+--- a/test_regress/t/t_cover_fsm_sel.out
++++ b/test_regress/t/t_cover_fsm_sel.out
+@@ -69,6 +69,7 @@
+ %000000        // [fsm_arc t.state::S_DONE->S_IDLE]
+ %000000        // [fsm_arc t.state::S_ERR->S_IDLE]
+ %000001        // [fsm_arc t.state::S_IDLE->S_RUN]
++%000001        // [fsm_arc t.state::S_RUN->S_DONE]
+ %000000        // [fsm_arc t.state::S_RUN->S_IDLE]
+ %000001        // [fsm_state t.state::S_DONE]
+ %000000        // [fsm_state t.state::S_ERR] *** UNCOVERED ***
+diff --git a/test_regress/t/t_cover_fsm_sel_assign.out b/test_regress/t/t_cover_fsm_sel_assign.out
+index 534df32..b874038 100644
+--- a/test_regress/t/t_cover_fsm_sel_assign.out
++++ b/test_regress/t/t_cover_fsm_sel_assign.out
+@@ -62,6 +62,7 @@
+ %000000        // [fsm_arc t.state::S_DONE->S_IDLE]
+ %000000        // [fsm_arc t.state::S_ERR->S_IDLE]
+ %000001        // [fsm_arc t.state::S_IDLE->S_RUN]
++%000001        // [fsm_arc t.state::S_RUN->S_DONE]
+ %000000        // [fsm_arc t.state::S_RUN->S_IDLE]
+ %000001        // [fsm_state t.state::S_DONE]
+ %000000        // [fsm_state t.state::S_ERR] *** UNCOVERED ***
+diff --git a/test_regress/t/t_cover_fsm_transition_shapes_multi.out b/test_regress/t/t_cover_fsm_transition_shapes_multi.out
+index 958d201..b472ce9 100644
+--- a/test_regress/t/t_cover_fsm_transition_shapes_multi.out
++++ b/test_regress/t/t_cover_fsm_transition_shapes_multi.out
+@@ -1,12 +1,18 @@
+ # SystemC::Coverage-3
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h0->31'h1Fvt.forced_wide_u.stateFf31'h0Ft31'h1htop.t.forced_wide_u' 2
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h1->31'h0Fvt.forced_wide_u.stateFf31'h1Ft31'h0Fgartificialhtop.t.forced_wide_u' 0
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h1->31'h2Fvt.forced_wide_u.stateFf31'h1Ft31'h2htop.t.forced_wide_u' 2
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h2->31'h0Fvt.forced_wide_u.stateFf31'h2Ft31'h0Fgartificialhtop.t.forced_wide_u' 1
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_statepagev_fsm_state/fsm_forced_wideot.forced_wide_u.state::31'h0Fvt.forced_wide_u.stateFt31'h0htop.t.forced_wide_u' 2
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_statepagev_fsm_state/fsm_forced_wideot.forced_wide_u.state::31'h1Fvt.forced_wide_u.stateFt31'h1htop.t.forced_wide_u' 2
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl724n7tfsm_statepagev_fsm_state/fsm_forced_wideot.forced_wide_u.state::31'h2Fvt.forced_wide_u.stateFt31'h2htop.t.forced_wide_u' 2
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl742n5tfsm_arcpagev_fsm_arc/fsm_forced_if_wideot.forced_if_wide_u.state::31'h0->31'h1Fvt.forced_if_wide_u.stateFf31'h0Ft31'h1htop.t.forced_if_wide_u' 4
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl742n5tfsm_arcpagev_fsm_arc/fsm_forced_if_wideot.forced_if_wide_u.state::31'h1->31'h0Fvt.forced_if_wide_u.stateFf31'h1Ft31'h0htop.t.forced_if_wide_u' 3
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl742n5tfsm_statepagev_fsm_state/fsm_forced_if_wideot.forced_if_wide_u.state::31'h0Fvt.forced_if_wide_u.stateFt31'h0htop.t.forced_if_wide_u' 4
+-C 'ft/t_cover_fsm_transition_shapes_multi.vl742n5tfsm_statepagev_fsm_state/fsm_forced_if_wideot.forced_if_wide_u.state::31'h1Fvt.forced_if_wide_u.stateFt31'h1htop.t.forced_if_wide_u' 4
++C 'ft/t_cover_fsm_transition_shapes_multi.vl295n5tfsm_arcpagev_fsm_arc/fsm_normalized_if_noelse_badot.normalized_if_noelse_bad_u.state_q::S0->S1Fvt.normalized_if_noelse_bad_u.state_qFfS0FtS1htop.t.normalized_if_noelse_bad_u' 3
++C 'ft/t_cover_fsm_transition_shapes_multi.vl295n5tfsm_arcpagev_fsm_arc/fsm_normalized_if_noelse_badot.normalized_if_noelse_bad_u.state_q::S1->S0Fvt.normalized_if_noelse_bad_u.state_qFfS1FtS0Fgartificialhtop.t.normalized_if_noelse_bad_u' 2
++C 'ft/t_cover_fsm_transition_shapes_multi.vl295n5tfsm_arcpagev_fsm_arc/fsm_normalized_if_noelse_badot.normalized_if_noelse_bad_u.state_q::S2->S0Fvt.normalized_if_noelse_bad_u.state_qFfS2FtS0Fgartificialhtop.t.normalized_if_noelse_bad_u' 0
++C 'ft/t_cover_fsm_transition_shapes_multi.vl295n5tfsm_statepagev_fsm_state/fsm_normalized_if_noelse_badot.normalized_if_noelse_bad_u.state_q::S0Fvt.normalized_if_noelse_bad_u.state_qFtS0htop.t.normalized_if_noelse_bad_u' 3
++C 'ft/t_cover_fsm_transition_shapes_multi.vl295n5tfsm_statepagev_fsm_state/fsm_normalized_if_noelse_badot.normalized_if_noelse_bad_u.state_q::S1Fvt.normalized_if_noelse_bad_u.state_qFtS1htop.t.normalized_if_noelse_bad_u' 3
++C 'ft/t_cover_fsm_transition_shapes_multi.vl295n5tfsm_statepagev_fsm_state/fsm_normalized_if_noelse_badot.normalized_if_noelse_bad_u.state_q::S2Fvt.normalized_if_noelse_bad_u.state_qFtS2htop.t.normalized_if_noelse_bad_u' 0
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h0->31'h1Fvt.forced_wide_u.stateFf31'h0Ft31'h1htop.t.forced_wide_u' 2
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h1->31'h0Fvt.forced_wide_u.stateFf31'h1Ft31'h0Fgartificialhtop.t.forced_wide_u' 0
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h1->31'h2Fvt.forced_wide_u.stateFf31'h1Ft31'h2htop.t.forced_wide_u' 2
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_arcpagev_fsm_arc/fsm_forced_wideot.forced_wide_u.state::31'h2->31'h0Fvt.forced_wide_u.stateFf31'h2Ft31'h0Fgartificialhtop.t.forced_wide_u' 1
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_statepagev_fsm_state/fsm_forced_wideot.forced_wide_u.state::31'h0Fvt.forced_wide_u.stateFt31'h0htop.t.forced_wide_u' 2
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_statepagev_fsm_state/fsm_forced_wideot.forced_wide_u.state::31'h1Fvt.forced_wide_u.stateFt31'h1htop.t.forced_wide_u' 2
++C 'ft/t_cover_fsm_transition_shapes_multi.vl726n7tfsm_statepagev_fsm_state/fsm_forced_wideot.forced_wide_u.state::31'h2Fvt.forced_wide_u.stateFt31'h2htop.t.forced_wide_u' 2
++C 'ft/t_cover_fsm_transition_shapes_multi.vl744n5tfsm_arcpagev_fsm_arc/fsm_forced_if_wideot.forced_if_wide_u.state::31'h0->31'h1Fvt.forced_if_wide_u.stateFf31'h0Ft31'h1htop.t.forced_if_wide_u' 4
++C 'ft/t_cover_fsm_transition_shapes_multi.vl744n5tfsm_arcpagev_fsm_arc/fsm_forced_if_wideot.forced_if_wide_u.state::31'h1->31'h0Fvt.forced_if_wide_u.stateFf31'h1Ft31'h0htop.t.forced_if_wide_u' 3
++C 'ft/t_cover_fsm_transition_shapes_multi.vl744n5tfsm_statepagev_fsm_state/fsm_forced_if_wideot.forced_if_wide_u.state::31'h0Fvt.forced_if_wide_u.stateFt31'h0htop.t.forced_if_wide_u' 4
++C 'ft/t_cover_fsm_transition_shapes_multi.vl744n5tfsm_statepagev_fsm_state/fsm_forced_if_wideot.forced_if_wide_u.state::31'h1Fvt.forced_if_wide_u.stateFt31'h1htop.t.forced_if_wide_u' 4
+diff --git a/test_regress/t/t_cover_fsm_transition_shapes_multi.v b/test_regress/t/t_cover_fsm_transition_shapes_multi.v
+index f7c9b82..5e38059 100644
+--- a/test_regress/t/t_cover_fsm_transition_shapes_multi.v
++++ b/test_regress/t/t_cover_fsm_transition_shapes_multi.v
+@@ -5,7 +5,7 @@
+ // SPDX-License-Identifier: CC0-1.0
+ 
+ // Group unsupported extraction shapes that must compile and run cleanly while
+-// emitting no FSM coverage points at all.
++// emitting no FSM coverage points, except fsm_normalized_if_noelse_bad below.
+ 
+ module fsm_caseitem_varrhs_bad (
+     input logic clk
+@@ -263,6 +263,8 @@ module fsm_combo_sel_expr_bad (
+   end
+ endmodule
+ 
++// The first-statement forms reject the empty then-branch; the branch analysis
++// then models the else arm, so this FSM gets an S0->S1 arc
+ module fsm_normalized_if_noelse_bad (
+     input logic clk
+ );
+diff --git a/test_regress/t/t_cover_fsm_two_proc_multi.out b/test_regress/t/t_cover_fsm_two_proc_multi.out
+index a973f33..0fe8a30 100644
+--- a/test_regress/t/t_cover_fsm_two_proc_multi.out
++++ b/test_regress/t/t_cover_fsm_two_proc_multi.out
+@@ -29,6 +29,7 @@
+         // [FSM coverage]
+ %000000        // [fsm_arc t.basic_u.state_q::S_DONE->S_IDLE]
+ %000000        // [fsm_arc t.basic_u.state_q::S_ERR->S_IDLE]
++%000001        // [fsm_arc t.basic_u.state_q::S_IDLE->S_RUN]
+ %000001        // [fsm_arc t.basic_u.state_q::S_RUN->S_DONE]
+ %000000        // [fsm_arc t.basic_u.state_q::S_RUN->S_IDLE]
+ %000001        // [fsm_state t.basic_u.state_q::S_DONE]
+@@ -64,6 +65,7 @@
+  000010     state_d = state_q;
+ ~000010     case (state_q)
+         // [FSM coverage]
++%000004        // [fsm_arc t.negated_guard_u.state_q::S0->S1]
+ %000003        // [fsm_arc t.negated_guard_u.state_q::S1->S0]
+ %000004        // [fsm_state t.negated_guard_u.state_q::S0]
+ %000004        // [fsm_state t.negated_guard_u.state_q::S1]
+@@ -101,6 +103,7 @@
+ %000001        // [fsm_arc t.three_block_u.state_q::S_BUSY->S_DONE]
+ %000000        // [fsm_arc t.three_block_u.state_q::S_BUSY->S_IDLE]
+ %000001        // [fsm_arc t.three_block_u.state_q::S_DONE->S_IDLE]
++%000001        // [fsm_arc t.three_block_u.state_q::S_IDLE->S_BUSY]
+ %000001        // [fsm_state t.three_block_u.state_q::S_BUSY]
+ %000001        // [fsm_state t.three_block_u.state_q::S_DONE]
+ %000002        // [fsm_state t.three_block_u.state_q::S_IDLE]
+@@ -144,6 +147,8 @@
+ ~000010     case (state_q)
+         // [FSM coverage]
+ %000001        // [fsm_arc t.mealy_u.state_q::S_DONE->S_IDLE]
++%000001        // [fsm_arc t.mealy_u.state_q::S_IDLE->S_SEND]
++%000001        // [fsm_arc t.mealy_u.state_q::S_SEND->S_DONE]
+ %000000        // [fsm_arc t.mealy_u.state_q::S_SEND->S_IDLE]
+ %000001        // [fsm_state t.mealy_u.state_q::S_DONE]
+ %000002        // [fsm_state t.mealy_u.state_q::S_IDLE]
+@@ -262,6 +267,7 @@
+  000010     state_d = state_q;
+ ~000010     case (state_d)
+         // [FSM coverage]
++%000001        // [fsm_arc t.nextstate_sel_ok_u.state_q::S0->S1]
+ %000000        // [fsm_arc t.nextstate_sel_ok_u.state_q::S1->S0]
+ %000001        // [fsm_arc t.nextstate_sel_ok_u.state_q::S1->S2]
+ %000001        // [fsm_arc t.nextstate_sel_ok_u.state_q::S2->S0]
+@@ -334,6 +340,7 @@
+  000010     state_d = state_q;
+ ~000010     case (state_q)
+         // [FSM coverage]
++%000001        // [fsm_arc t.plain_always_u.state_q::S0->S1]
+ %000000        // [fsm_arc t.plain_always_u.state_q::S1->S0]
+ %000001        // [fsm_arc t.plain_always_u.state_q::S1->S2]
+ %000001        // [fsm_arc t.plain_always_u.state_q::S2->S0]
+-- 
+2.53.0
+

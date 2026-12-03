@@ -1,0 +1,645 @@
+From 778ead65fbeb4e4ad2e8a737d2c65cdcafe98cef Mon Sep 17 00:00:00 2001
+From: jagadeeshrg-afk <263742186+jagadeeshrg-afk@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:37:00 +0000
+Subject: [PATCH] Reject an 'or' of fixed-length sequences when every operand
+ fails
+
+An 'or' whose operands span more than one cycle was built as a merge
+vertex that both operands feed: it can match, but nothing in it can
+reject, so a property requiring the 'or' passed silently when every
+operand failed. 'a |-> (##1 x) or (##2 y)' with x and y false never
+failed, nor did an 'or' with a ranged delay, a repetition or a
+sequence operand.
+
+When the 'or' is the whole consequent of an implication, or the whole
+property, and its operands flatten to at most 8 fixed-length
+alternatives (booleans, fixed cycle delays, one alternative per delay
+of a bounded range, bounded consecutive repetition of a boolean, and
+nested 'or'), build it as a product automaton instead, with one state
+per clock offset and set of alternatives still alive. The attempt
+matches where its first alternative completes, and rejects on the edge
+where its last alternative fails (IEEE 1800-2023 16.9.7).
+
+An 'or' with an operand that waits without bound, such as a goto
+repetition, or with a product of more than 256 states keeps the merge
+vertex, as do cover directives and an 'or' under throughout or an abort
+operator. An 'or' of two booleans keeps the single boolean check it is
+folded into, which already rejects.
+
+Fix two faults in a negated property, 'not P', that the rejecting 'or'
+exposed:
+- The pass action fired when P reached its terminal with no final
+  condition left to check. That is a match of P, so a failure of
+  'not P'; the cover and non-negated paths already treat it so.
+- Each further thread of P that failed on an edge replayed the fail
+  branch, though a failed thread of P is a passing attempt of 'not P':
+  two attempts of P failing on one edge ran the fail action of 'not P'
+  when nothing had failed. Under negation the replay now runs the pass
+  action, once for each further passing attempt (IEEE 1800-2023 16.12).
+
+Add t_assert_or_reject: fixed, ranged and repeated operands, a
+boolean-first operand, |=>, a top-level 'or', three operands,
+overlapping attempts, negation and disable iff, each checked for its
+number of failures and the time of the last one, and the negated ones
+also for their passes. It fails without this change.
+
+Two existing expectations change:
+- t_property_nfa_composites expected no failure from
+  'or_fail_start |-> ((1'b1 ##1 1'b0) or (1'b1 ##1 1'b0))', although
+  both operands fail; it now expects one.
+- t_property_nfa_counts expected two failures of
+  'not (a ##1 b ##1 c)' on an edge where the operand of one attempt
+  matches and those of two attempts fail; it now expects one, with the
+  two passes it already expected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/V3AssertNfa.cpp                        | 282 ++++++++++++++++++++-
+ test_regress/t/t_assert_or_reject.py       |  18 ++
+ test_regress/t/t_assert_or_reject.v        | 122 +++++++++
+ test_regress/t/t_property_nfa_composites.v |   3 +-
+ test_regress/t/t_property_nfa_counts.v     |   4 +-
+ 5 files changed, 416 insertions(+), 13 deletions(-)
+ create mode 100755 test_regress/t/t_assert_or_reject.py
+ create mode 100644 test_regress/t/t_assert_or_reject.v
+
+diff --git a/src/V3AssertNfa.cpp b/src/V3AssertNfa.cpp
+index 7ca9a0f..022964a 100644
+--- a/src/V3AssertNfa.cpp
++++ b/src/V3AssertNfa.cpp
+@@ -334,6 +334,7 @@ class SvaNfaBuilder final {
+     bool m_isSeqEvent = false;
+     bool m_inSequencePrefix = false;  // Prefix composition does not preserve every endpoint
+     bool m_wantBoolLeaf = false;  // Building a |-> / |=> or top-level body (see buildOrMerge)
++    bool m_wantOrReject = false;  // Building a |-> / |=> or top-level body (see buildOrProduct)
+ 
+     struct RangeDelayRejectInfo final {
+         SvaStateVertex* startp = nullptr;
+@@ -1039,6 +1040,238 @@ class SvaNfaBuilder final {
+         return {mergeVtxp, nullptr, {}};
+     }
+ 
++    // One alternative of an 'or' flattened to fixed clock offsets from the start
++    // of the attempt: the boolean checks at each offset, and the offset it ends at
++    struct OrAlternative final {
++        std::map<int, std::vector<AstNodeExpr*>> checks;
++        int length = 0;
++    };
++    // Bounds that keep an 'or' product automaton small; a larger 'or' keeps the
++    // merge vertex of buildOrMerge
++    static constexpr size_t OR_MAX_ALTERNATIVES = 8;
++    static constexpr size_t OR_MAX_PRODUCT_STATES = 256;
++
++    // Append to 'out' the fixed-length alternatives of a sequence: booleans,
++    // cycle delays (one alternative per delay of a bounded range), bounded
++    // consecutive repetition of a boolean, and nested 'or'. False for any other
++    // operator, or for too many alternatives.
++    static bool expandOrAlternatives(AstNodeExpr* nodep, std::vector<OrAlternative>& out) {
++        if (isPlainBoolean(nodep)) {
++            OrAlternative alt;
++            alt.checks[0].push_back(nodep);
++            out.push_back(alt);
++            return out.size() <= OR_MAX_ALTERNATIVES;
++        }
++        if (AstSOr* const orp = VN_CAST(nodep, SOr)) {
++            return expandOrAlternatives(orp->lhsp(), out)
++                   && expandOrAlternatives(orp->rhsp(), out);
++        }
++        if (AstLogOr* const orp = VN_CAST(nodep, LogOr)) {
++            return expandOrAlternatives(orp->lhsp(), out)
++                   && expandOrAlternatives(orp->rhsp(), out);
++        }
++        if (AstSConsRep* const repp = VN_CAST(nodep, SConsRep)) {
++            if (repp->unbounded() || !isPlainBoolean(repp->exprp())) return false;
++            const unsigned minN = getConstUInt(repp->countp());
++            const unsigned maxN = repp->maxCountp() ? getConstUInt(repp->maxCountp()) : minN;
++            if (minN == 0) return false;
++            for (unsigned count = minN; count <= maxN; ++count) {
++                OrAlternative alt;
++                for (unsigned i = 0; i < count; ++i) {
++                    alt.checks[static_cast<int>(i)].push_back(repp->exprp());
++                }
++                alt.length = static_cast<int>(count) - 1;
++                out.push_back(alt);
++                if (out.size() > OR_MAX_ALTERNATIVES) return false;
++            }
++            return true;
++        }
++        AstSExpr* const sexprp = VN_CAST(nodep, SExpr);
++        if (!sexprp) return false;
++        AstDelay* const delayp = VN_CAST(sexprp->delayp(), Delay);
++        if (!delayp || !delayp->isCycleDelay() || delayp->isUnbounded()) return false;
++        const unsigned minDelay = getConstUInt(delayp->lhsp());
++        const unsigned maxDelay
++            = delayp->isRangeDelay() ? getConstUInt(delayp->rhsp()) : minDelay;
++        std::vector<OrAlternative> heads;
++        if (AstNodeExpr* const prep = sexprp->preExprp()) {
++            if (!expandOrAlternatives(prep, heads)) return false;
++        } else {
++            heads.emplace_back();
++        }
++        std::vector<OrAlternative> tails;
++        if (!expandOrAlternatives(sexprp->exprp(), tails)) return false;
++        for (const OrAlternative& head : heads) {
++            for (unsigned delay = minDelay; delay <= maxDelay; ++delay) {
++                for (const OrAlternative& tail : tails) {
++                    OrAlternative alt = head;
++                    const int shift = head.length + static_cast<int>(delay);
++                    for (const auto& offsetChecks : tail.checks) {
++                        std::vector<AstNodeExpr*>& checks = alt.checks[offsetChecks.first + shift];
++                        checks.insert(checks.end(), offsetChecks.second.begin(),
++                                      offsetChecks.second.end());
++                    }
++                    alt.length = shift + tail.length;
++                    out.push_back(alt);
++                    if (out.size() > OR_MAX_ALTERNATIVES) return false;
++                }
++            }
++        }
++        return true;
++    }
++
++    // The alternatives alive at 'offset' that end there, that have a check there
++    // and go on, and that have no check there and go on
++    struct OrAliveSplit final {
++        uint32_t ending = 0;
++        uint32_t checked = 0;
++        uint32_t unchecked = 0;
++    };
++    static OrAliveSplit splitOrAlive(const std::vector<OrAlternative>& alts, int offset,
++                                     uint32_t alive) {
++        OrAliveSplit split;
++        for (size_t i = 0; i < alts.size(); ++i) {
++            const uint32_t bit = 1U << i;
++            if (!(alive & bit)) continue;
++            if (alts[i].length == offset) {
++                split.ending |= bit;
++            } else if (alts[i].checks.count(offset)) {
++                split.checked |= bit;
++            } else {
++                split.unchecked |= bit;
++            }
++        }
++        return split;
++    }
++
++    // Whether the product automaton of these alternatives has few enough states
++    static bool orProductFits(const std::vector<OrAlternative>& alts) {
++        using Key = std::pair<int, uint32_t>;
++        const Key startKey{0, (1U << alts.size()) - 1};
++        std::map<Key, bool> seen{{startKey, true}};
++        std::vector<Key> work{startKey};
++        for (size_t wi = 0; wi < work.size(); ++wi) {
++            const OrAliveSplit split = splitOrAlive(alts, work[wi].first, work[wi].second);
++            for (uint32_t holding = split.checked;; holding = (holding - 1) & split.checked) {
++                const uint32_t next = holding | split.unchecked;
++                if (next && seen.emplace(Key{work[wi].first + 1, next}, true).second) {
++                    if (seen.size() > OR_MAX_PRODUCT_STATES) return false;
++                    work.emplace_back(work[wi].first + 1, next);
++                }
++                if (!holding) break;
++            }
++        }
++        return true;
++    }
++
++    // The checks of one alternative at 'offset', sampled; true if it has none
++    static AstNodeExpr* orCheckp(const OrAlternative& alt, int offset, FileLine* flp) {
++        const auto it = alt.checks.find(offset);
++        if (it == alt.checks.end()) return new AstConst{flp, AstConst::BitTrue{}};
++        AstNodeExpr* condp = nullptr;
++        for (AstNodeExpr* const leafp : it->second) {
++            AstNodeExpr* const clonep = leafp->cloneTreePure(false);
++            condp = condp ? new AstLogAnd{flp, condp, clonep} : clonep;
++        }
++        return sampled(condp);
++    }
++
++    // Whether any of the alternatives in 'set' holds its checks at 'offset'
++    static AstNodeExpr* orAnyHoldsp(const std::vector<OrAlternative>& alts, int offset,
++                                    uint32_t set, FileLine* flp) {
++        AstNodeExpr* condp = nullptr;
++        for (size_t i = 0; i < alts.size(); ++i) {
++            if (!(set & (1U << i))) continue;
++            AstNodeExpr* const checkp = orCheckp(alts[i], offset, flp);
++            condp = condp ? new AstLogOr{flp, condp, checkp} : checkp;
++        }
++        return condp;
++    }
++
++    // An 'or' of fixed-length alternatives as a product automaton, with one
++    // state per offset and set of alternatives still alive. The attempt matches
++    // where its first alternative completes and rejects where its last
++    // alternative fails (IEEE 1800-2023 16.9.7); the merge vertex of
++    // buildOrMerge can only match.
++    BuildResult buildOrProduct(const std::vector<OrAlternative>& alts,
++                               SvaStateVertex* entryVtxp, FileLine* flp) {
++        using Key = std::pair<int, uint32_t>;
++        const Key startKey{0, (1U << alts.size()) - 1};
++        SvaStateVertex* const mergeVtxp = scopedCreateVertex();
++        SvaStateVertex* const sinkVtxp = m_graph.createStateVertex();
++        sinkVtxp->m_isRejectSink = true;
++        std::map<Key, SvaStateVertex*> vertices{{startKey, entryVtxp}};
++        std::vector<Key> work{startKey};
++        for (size_t wi = 0; wi < work.size(); ++wi) {
++            const int offset = work[wi].first;
++            const uint32_t alive = work[wi].second;
++            SvaStateVertex* const vtxp = vertices.at(work[wi]);
++            const OrAliveSplit split = splitOrAlive(alts, offset, alive);
++            // An alternative ending here completes the attempt
++            if (split.ending) {
++                guardedLink(vtxp, mergeVtxp, orAnyHoldsp(alts, offset, split.ending, flp), flp);
++            }
++            // With every alive alternative checked here, none holding rejects
++            if (!split.unchecked) {
++                m_graph
++                    .addLink(vtxp, sinkVtxp,
++                             orAnyHoldsp(alts, offset, split.ending | split.checked, flp))
++                    ->m_rejectOnFail = true;
++            }
++            // Otherwise go on with the checked alternatives that hold here
++            for (uint32_t holding = split.checked;; holding = (holding - 1) & split.checked) {
++                const uint32_t next = holding | split.unchecked;
++                if (next) {
++                    AstNodeExpr* condp = nullptr;
++                    const auto addCond = [&](AstNodeExpr* termp) {
++                        condp = condp ? new AstLogAnd{flp, condp, termp} : termp;
++                    };
++                    if (split.ending) {
++                        addCond(new AstLogNot{flp, orAnyHoldsp(alts, offset, split.ending, flp)});
++                    }
++                    for (size_t i = 0; i < alts.size(); ++i) {
++                        const uint32_t bit = 1U << i;
++                        if (!(split.checked & bit)) continue;
++                        AstNodeExpr* const checkp = orCheckp(alts[i], offset, flp);
++                        addCond((holding & bit) ? checkp : new AstLogNot{flp, checkp});
++                    }
++                    const Key nextKey{offset + 1, next};
++                    auto it = vertices.find(nextKey);
++                    if (it == vertices.end()) {
++                        it = vertices.emplace(nextKey, scopedCreateVertex()).first;
++                        work.push_back(nextKey);
++                    }
++                    if (condp) {
++                        guardedEdge(vtxp, it->second, condp, flp);
++                    } else {
++                        guardedEdge(vtxp, it->second, flp);
++                    }
++                }
++                if (!holding) break;
++            }
++        }
++        return {mergeVtxp, nullptr, {}};
++    }
++
++    // Build a top-level 'or' that can reject, when its operands flatten to few
++    // enough fixed-length alternatives; invalid otherwise
++    BuildResult tryBuildOrProduct(AstNodeExpr* orp, AstNodeExpr* lhsp, AstNodeExpr* rhsp,
++                                  SvaStateVertex* entryVtxp) {
++        if (m_isCover || m_isCoverSeq || m_isSeqEvent || m_inUnboundedScope) {
++            return BuildResult::fail();
++        }
++        if (!m_temporalGuardStack.empty() || !m_outerAbortStack.empty()) {
++            return BuildResult::fail();
++        }
++        // buildOrMerge folds an 'or' of two booleans into one boolean check, which
++        // rejects already (the 'or' node itself counts as a sequence)
++        if (isPlainBoolean(lhsp) && isPlainBoolean(rhsp)) return BuildResult::fail();
++        std::vector<OrAlternative> alts;
++        if (!expandOrAlternatives(orp, alts) || alts.size() < 2) return BuildResult::fail();
++        if (!orProductFits(alts)) return BuildResult::fail();
++        return buildOrProduct(alts, entryVtxp, orp->fileline());
++    }
++
+     // Build done-latch combiner for SAnd/SIntersect (IEEE 1800-2023 16.9.5).
+     BuildResult buildAndCombiner(AstNodeExpr* lhsExprp, AstNodeExpr* rhsExprp,
+                                  SvaStateVertex* entryVtxp, FileLine* flp) {
+@@ -1639,6 +1872,9 @@ public:
+         VL_RESTORER(m_wantBoolLeaf);
+         const bool wantBoolLeaf = m_wantBoolLeaf;
+         m_wantBoolLeaf = false;
++        VL_RESTORER(m_wantOrReject);
++        const bool wantOrReject = m_wantOrReject;
++        m_wantOrReject = false;
+         if (AstSExpr* const sexprp = VN_CAST(nodep, SExpr)) {
+             return buildSExpr(sexprp, entryVtxp, isTopLevelStep);
+         }
+@@ -1655,10 +1891,20 @@ public:
+             return buildThroughout(throughoutp, entryVtxp, isTopLevelStep);
+         }
+         if (AstSOr* const orp = VN_CAST(nodep, SOr)) {
++            if (wantOrReject) {
++                const BuildResult productResult
++                    = tryBuildOrProduct(orp, orp->lhsp(), orp->rhsp(), entryVtxp);
++                if (productResult.valid()) return productResult;
++            }
+             return buildOrMerge(orp->lhsp(), orp->rhsp(), entryVtxp, orp->fileline(),
+                                 wantBoolLeaf);
+         }
+         if (AstLogOr* const orp = VN_CAST(nodep, LogOr)) {
++            if (wantOrReject) {
++                const BuildResult productResult
++                    = tryBuildOrProduct(orp, orp->lhsp(), orp->rhsp(), entryVtxp);
++                if (productResult.valid()) return productResult;
++            }
+             return buildOrMerge(orp->lhsp(), orp->rhsp(), entryVtxp, orp->fileline(),
+                                 wantBoolLeaf);
+         }
+@@ -1769,6 +2015,8 @@ public:
+         // repetition's empty match is not handled here; keep the merge vertex for those
+         VL_RESTORER(m_wantBoolLeaf);
+         m_wantBoolLeaf = !isFollowedBy && !hasZeroMinRep(antExprp);
++        VL_RESTORER(m_wantOrReject);
++        m_wantOrReject = m_wantBoolLeaf;
+         return buildExpr(bodyExprp, bodyEntryp, /*isTopLevelStep=*/true);
+     }
+ 
+@@ -1776,6 +2024,8 @@ public:
+         m_graph.m_startVertexp = scopedCreateVertex();
+         VL_RESTORER(m_wantBoolLeaf);
+         m_wantBoolLeaf = true;
++        VL_RESTORER(m_wantOrReject);
++        m_wantOrReject = true;
+         return buildExpr(exprp, m_graph.m_startVertexp, /*isTopLevelStep=*/true);
+     }
+ };
+@@ -2633,12 +2883,13 @@ public:
+             }
+             if (outMatchpp) {
+                 AstNodeExpr* notPMatchp = nullptr;
++                // The operand rejects where it reaches its terminal with a final condition
++                // that fails; without a final condition, reaching the terminal is a match,
++                // as the cover and non-negated paths treat it
+                 if (matchCondp && rejectBasep) {
+                     AstNodeExpr* const sampledCondp = sampled(matchCondp->cloneTreePure(false));
+                     notPMatchp = new AstLogAnd{flp, rejectBasep->cloneTreePure(false),
+                                                new AstLogNot{flp, sampledCondp}};
+-                } else if (rejectBasep) {
+-                    notPMatchp = rejectBasep->cloneTreePure(false);
+                 }
+                 if (throughoutRejectp)
+                     notPMatchp = orExprs(flp, notPMatchp, throughoutRejectp->cloneTreePure(false));
+@@ -3240,7 +3491,7 @@ class AssertNfaVisitor final : public VNVisitor {
+     // Install pass-action gating and replay simultaneous per-thread failures.
+     void attachActionHandlers(AstAssert* const assertp, AstNodeExpr* matchExprp,
+                               AstSenTree* const threadFailReplaySenTreep,
+-                              AstNodeExpr* const threadFailCountp) {
++                              AstNodeExpr* const threadFailCountp, const bool negated) {
+         // Gate pass handler on match to prevent vacuous-pass firings.
+         if (matchExprp) {
+             // needMatch implies passsp() was non-null when evaluated above;
+@@ -3260,10 +3511,16 @@ class AssertNfaVisitor final : public VNVisitor {
+         if (threadFailCountp) {
+             UASSERT_OBJ(threadFailReplaySenTreep, assertp,
+                         "Thread fail count missing sensitivity tree");
+-            AstNodeStmt* const failsp = assertp->failsp();
+             FileLine* const flp = assertp->fileline();
+             // IEEE 1800-2023 16.12 requires one action-block evaluation per failed
+-            // thread. AstAssert handles the first, so replay the rest here.
++            // thread. AstAssert handles the first, so replay the rest here. Under
++            // negation a failed thread of the operand passes, so replay the pass action.
++            AstNodeStmt* const replayActionp
++                = negated ? newPassOnIf(flp, new AstConst{flp, AstConst::BitTrue{}},
++                                        assertp->passsp()->cloneTree(true), assertp->userType(),
++                                        assertp->directive(), /*vacuous=*/false)
++                          : newIfAssertFailOn(assertp->failsp()->cloneTree(true),
++                                              assertp->directive(), assertp->userType());
+             AstVar* const remainingFailCountVarp
+                 = new AstVar{flp, VVarType::MODULETEMP, m_failCountNames.get(""),
+                              m_modp->findBasicDType(VBasicDTypeKwd::UINT32)};
+@@ -3276,8 +3533,7 @@ class AssertNfaVisitor final : public VNVisitor {
+                 flp, replayLoopp,
+                 new AstGt{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
+                           newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)}});
+-            replayLoopp->addStmtsp(newIfAssertFailOn(failsp->cloneTree(true), assertp->directive(),
+-                                                     assertp->userType()));
++            replayLoopp->addStmtsp(replayActionp);
+             AstSub* const decrementedFailCountp
+                 = new AstSub{flp, new AstVarRef{flp, remainingFailCountVarp, VAccess::READ},
+                              newTypedConstp(flp, remainingFailCountVarp->dtypep(), 1)};
+@@ -3300,7 +3556,8 @@ class AssertNfaVisitor final : public VNVisitor {
+     // Takes ownership of outputp, and of matchp, matchCountp and threadFailCountp if non-null
+     void finishDirective(AstNodeCoverOrAssert* assertp, const PropertyParts& parts,
+                          AstSenTree* senTreep, AstNodeExpr* outputp, AstNodeExpr* matchp,
+-                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp) {
++                         AstNodeExpr* matchCountp, AstNodeExpr* threadFailCountp,
++                         const bool negated) {
+         AstNodeExpr* outputExprp = outputp;
+         FileLine* const flp = assertp->fileline();
+         AstPropSpec* const propp = VN_AS(assertp->propp(), PropSpec);
+@@ -3318,7 +3575,7 @@ class AssertNfaVisitor final : public VNVisitor {
+         } else {
+             attachActionHandlers(assertAssertp, matchp,
+                                  threadFailCountp ? senTreep->cloneTree(false) : nullptr,
+-                                 threadFailCountp);
++                                 threadFailCountp, negated);
+         }
+ 
+         AstNode* const innerPropp = propp->propp();
+@@ -3571,8 +3828,11 @@ class AssertNfaVisitor final : public VNVisitor {
+         const bool needMatch = assertAssertp && assertAssertp->passsp()
+                                && (!parts.hasImplication || splitImplicationPasssp);
+ 
++        // Replay the action of each further thread that fails on the same tick. Under
++        // negation a failed thread of the operand is a pass, so it replays the pass action
+         const bool needsThreadFailReplay
+-            = assertAssertp && assertAssertp->failsp() && !parts.hasImplication;
++            = assertAssertp && !parts.hasImplication
++              && (negated ? assertAssertp->passsp() : assertAssertp->failsp());
+         const auto signals
+             = m_loweringp->lower(assertp, graph, senTreep, result.finalCondp, disableExprp,
+                                  needsThreadFailReplay, needsThreadFailReplay && !negated);
+@@ -3581,7 +3841,7 @@ class AssertNfaVisitor final : public VNVisitor {
+             assertp, negated, result.finalCondp, signals, needMatch ? &matchExprp : nullptr);
+         if (result.finalCondp && !result.finalCondp->backp()) pushDeletep(result.finalCondp);
+         finishDirective(assertp, parts, senTreep, outputExprp, matchExprp, signals.matchCountp,
+-                        signals.threadFailCountp);
++                        signals.threadFailCountp, negated);
+         VL_DO_DANGLING(pushDeletep(senTreep), senTreep);
+ 
+         UINFO(4, "NFA converted assertion at " << flp << endl);
+diff --git a/test_regress/t/t_assert_or_reject.py b/test_regress/t/t_assert_or_reject.py
+new file mode 100755
+index 0000000..a43efcc
+--- /dev/null
++++ b/test_regress/t/t_assert_or_reject.py
+@@ -0,0 +1,18 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: an 'or' of multi-cycle sequences fails when every operand fails
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import vltest_bootstrap
++
++test.scenarios('vlt')
++
++test.compile(verilator_flags2=['--binary', '--assert'])
++
++test.execute()
++
++test.passes()
+diff --git a/test_regress/t/t_assert_or_reject.v b/test_regress/t/t_assert_or_reject.v
+new file mode 100644
+index 0000000..9002bf7
+--- /dev/null
++++ b/test_regress/t/t_assert_or_reject.v
+@@ -0,0 +1,122 @@
++// DESCRIPTION: Verilator: an 'or' of multi-cycle sequences fails when every operand fails
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Wilson Snyder
++// SPDX-License-Identifier: CC0-1.0
++
++// verilog_format: off
++`define stop $stop
++`define checkd(gotv,expv) do if ((gotv) !== (expv)) begin $write("%%Error: %s:%0d:  got=%0d exp=%0d\n", `__FILE__,`__LINE__, (gotv), (expv)); `stop; end while(0);
++// verilog_format: on
++
++// IEEE 1800-2023 16.9.7: 'seq1 or seq2' matches when either operand matches,
++// so a property that requires it fails on the clock edge where the last
++// operand fails. Unless noted, only the attempt at cyc 5 (the posedge at time
++// 55) is non-vacuous; later posedges are at 65, 75 and 85.
++
++module t;
++  logic clk = 0;
++  always #5 clk = ~clk;
++  int cyc = 0;
++  always @(posedge clk) cyc <= cyc + 1;
++
++  wire a = cyc == 5;
++  wire a_twice = cyc == 5 || cyc == 6;
++  wire never = 1'b0;
++  wire x_at0 = cyc == 5;
++  wire x_at0_1 = cyc == 5 || cyc == 6;
++  wire x_at1 = cyc == 6;
++  wire y_at2 = cyc == 7;
++  wire y_at3 = cyc == 8;
++
++  // Failures of each property, and the time of its last failure; passes up to
++  // the edge at 95, well before the checks
++  int n[1:15];
++  time t_last[1:15];
++  int p[1:15];
++  initial
++    for (int i = 1; i <= 15; ++i) begin
++      n[i] = 0;
++      p[i] = 0;
++    end
++  function automatic void failed(int i);
++    n[i]++;
++    t_last[i] = $time;
++  endfunction
++  function automatic void passed(int i);
++    if ($time < 100) p[i]++;
++  endfunction
++
++  // Both fixed-length operands fail: fails at +2 (75)
++  O1: assert property (@(posedge clk) a |-> (##1 never) or (##2 never)) else failed(1);
++  // The longer operand holds: passes
++  O2: assert property (@(posedge clk) a |-> (##1 never) or (##2 y_at2)) else failed(2);
++  // Equal lengths, both fail: fails at +1 (65)
++  O3: assert property (@(posedge clk) a |-> (##1 never) or (##1 x_at0)) else failed(3);
++  // A ranged operand: fails at +3 (85)
++  O4: assert property (@(posedge clk) a |-> (##[1:2] never) or (##3 never)) else failed(4);
++  // A ranged operand that holds: passes
++  O5: assert property (@(posedge clk) a |-> (##[1:2] x_at1) or (##3 never)) else failed(5);
++  // The first operand fails at once, the second at +2 (75)
++  O6: assert property (@(posedge clk) a |-> (never ##1 1'b1) or (##2 never)) else failed(6);
++  // Non-overlapped implication: the consequent starts at +1, fails at +2 (75)
++  O7: assert property (@(posedge clk) a |=> (##1 never) or never) else failed(7);
++  // A repetition fails at +1, the delay at +3 (85)
++  O8: assert property (@(posedge clk) a |-> (x_at0[*2]) or (##3 never)) else failed(8);
++  // The repetition holds: passes
++  O9: assert property (@(posedge clk) a |-> (x_at0_1[*2]) or (##3 never)) else failed(9);
++  // No implication, an attempt on every edge: only the attempt at cyc 6
++  // fails, at cyc 7 (75)
++  O10: assert property (@(posedge clk) (cyc != 6) or (##1 cyc != 7)) else failed(10);
++  // Three operands, the last to end holds: passes
++  O11: assert property (@(posedge clk) a |-> (##1 never) or (##3 y_at3) or (##2 never))
++  else failed(11);
++  // Two attempts, at cyc 5 and 6: they fail at 75 and 85
++  O12: assert property (@(posedge clk) a_twice |-> (##1 never) or (##2 never)) else failed(12);
++  // The 'or' matches at +1, so its negation fails there (65) and runs no pass
++  // action for that attempt: 9 passes up to 95, all vacuous
++  O13: assert property (@(posedge clk) a |-> not ((##1 x_at1) or (##2 never)))
++    passed(13);
++  else failed(13);
++  // Disabled while the attempt is in flight: never fails
++  O14: assert property (@(posedge clk) disable iff (cyc == 7) a |-> (##1 never) or (##2 never))
++  else failed(14);
++  // No implication, an attempt on every edge: the 'or' never matches, so its
++  // negation never fails; the attempts at cyc 5 and 6 both pass at cyc 7 (75),
++  // and every other attempt one edge after it starts: 9 passes up to 95
++  O15: assert property (@(posedge clk) not ((##1 never) or (x_at0 ##1 x_at1 ##1 never)))
++    passed(15);
++  else failed(15);
++
++  initial begin
++    repeat (14) @(posedge clk);
++    `checkd(n[1], 1);
++    `checkd(t_last[1], 75);
++    `checkd(n[2], 0);
++    `checkd(n[3], 1);
++    `checkd(t_last[3], 65);
++    `checkd(n[4], 1);
++    `checkd(t_last[4], 85);
++    `checkd(n[5], 0);
++    `checkd(n[6], 1);
++    `checkd(t_last[6], 75);
++    `checkd(n[7], 1);
++    `checkd(t_last[7], 75);
++    `checkd(n[8], 1);
++    `checkd(t_last[8], 85);
++    `checkd(n[9], 0);
++    `checkd(n[10], 1);
++    `checkd(t_last[10], 75);
++    `checkd(n[11], 0);
++    `checkd(n[12], 2);
++    `checkd(t_last[12], 85);
++    `checkd(n[13], 1);
++    `checkd(t_last[13], 65);
++    `checkd(p[13], 9);
++    `checkd(n[14], 0);
++    `checkd(n[15], 0);
++    `checkd(p[15], 9);
++    $write("*-* All Finished *-*\n");
++    $finish;
++  end
++endmodule
+diff --git a/test_regress/t/t_property_nfa_composites.v b/test_regress/t/t_property_nfa_composites.v
+index 9685804..7b52ce4 100644
+--- a/test_regress/t/t_property_nfa_composites.v
++++ b/test_regress/t/t_property_nfa_composites.v
+@@ -123,7 +123,8 @@ module t (
+     repeat (3) @(negedge clk);
+ 
+     `checkd(or_fail_pass, 0);
+-    `checkd(or_fail_count, 0);
++    // Both operands of the 'or' fail at +1, so the attempt fails (IEEE 1800-2023 16.9.7)
++    `checkd(or_fail_count, 1);
+     `checkd(or_both_pass, 1);
+     `checkd(or_both_fail, 0);
+     `checkd(cross_hits, 0);
+diff --git a/test_regress/t/t_property_nfa_counts.v b/test_regress/t/t_property_nfa_counts.v
+index 7faa299..a0a6fc5 100644
+--- a/test_regress/t/t_property_nfa_counts.v
++++ b/test_regress/t/t_property_nfa_counts.v
+@@ -182,8 +182,10 @@ module t (
+       `checkd(large_imp_at_b, 2);
+       `checkd(neg_fail_at_b, 1);
+       `checkd(neg_large_fail_at_b, 1);
++      // On the tagged edge the operand of one attempt matches and those of two
++      // attempts fail, so one attempt fails and two pass (IEEE 1800-2023 16.12)
+       `checkd(neg_chain_pass, 2);
+-      `checkd(neg_chain_fail, 2);
++      `checkd(neg_chain_fail, 1);
+       `checkd(neg_chain_cover, 1);
+       `checkd(neg_imp_pass, 2);
+       `checkd(vacuous_pass, 12);
+-- 
+2.53.0
+

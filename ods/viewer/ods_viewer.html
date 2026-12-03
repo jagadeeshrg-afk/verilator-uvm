@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ODS debugger</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel2: #eef0f4; --line: #d5d9e0; --text: #1d2330;
+  --muted: #667085; --accent: #2563eb; --accent2: #7c3aed; --ok: #15803d; --bad: #dc2626;
+  --warn: #b45309; --sel: #dbeafe; --wave: #0f766e; --bus: #1e40af; --x: #dc2626; --z: #ca8a04;
+  --cursor: #ea580c; --grid: #e5e7eb; --hl: #fef3c7; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --panel: #161a21; --panel2: #1d222b; --line: #2b313c; --text: #e6e9ef;
+    --muted: #9aa3b2; --accent: #60a5fa; --accent2: #a78bfa; --ok: #4ade80; --bad: #f87171;
+    --warn: #fbbf24; --sel: #1e3a5f; --wave: #2dd4bf; --bus: #93c5fd; --x: #f87171; --z: #facc15;
+    --cursor: #fb923c; --grid: #232934; --hl: #3b3216;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --panel: #161a21; --panel2: #1d222b; --line: #2b313c; --text: #e6e9ef;
+  --muted: #9aa3b2; --accent: #60a5fa; --accent2: #a78bfa; --ok: #4ade80; --bad: #f87171;
+  --warn: #fbbf24; --sel: #1e3a5f; --wave: #2dd4bf; --bus: #93c5fd; --x: #f87171; --z: #facc15;
+  --cursor: #fb923c; --grid: #232934; --hl: #3b3216;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column; overflow: hidden; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+input, select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+header { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header .brand { font-weight: 700; letter-spacing: .5px; color: var(--accent); }
+header .sub { color: var(--muted); }
+header .tools { display: flex; gap: 6px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+#find { width: 260px; }
+main { flex: 1; display: flex; min-height: 0; }
+#left { width: 340px; min-width: 220px; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; resize: horizontal; overflow: hidden; }
+.tabs { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--panel2); flex-wrap: wrap; }
+.tabs button { border: none; background: transparent; padding: 3px 8px; }
+.tabs button.on { background: var(--panel); color: var(--accent); border-radius: 5px; }
+.tabbody { flex: 1; overflow: auto; padding: 6px 8px; display: none; min-height: 0; }
+.tabbody.on { display: block; }
+#right { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#wavepane { display: flex; flex-direction: column; min-height: 120px; height: 52%; }
+#wavebar { display: flex; gap: 4px; align-items: center; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#wavebar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+#axisrow { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); }
+#cursorinfo { width: 260px; min-width: 260px; padding: 2px 8px; font-family: var(--mono); font-size: 12px; color: var(--cursor); border-right: 1px solid var(--line); }
+#axis { flex: 1; height: 24px; display: block; }
+#wavescroll { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; background: var(--panel); position: relative; }
+#names { width: 260px; min-width: 260px; border-right: 1px solid var(--line); font-family: var(--mono); font-size: 12px; }
+.row { height: 22px; line-height: 22px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; display: flex; gap: 6px; }
+.row .v { margin-left: auto; color: var(--accent); padding-left: 6px; }
+.row.sel { background: var(--sel); }
+.row.comment { color: var(--accent2); font-style: italic; cursor: default; }
+.row.lane { color: var(--warn); }
+#wave { flex: 1; display: block; cursor: crosshair; }
+#split { height: 5px; background: var(--line); cursor: row-resize; }
+#bottom { flex: 1; display: flex; flex-direction: column; min-height: 80px; background: var(--panel); }
+#bottom .tabbody { padding: 0; }
+.pad { padding: 8px 10px; }
+.src { font-family: var(--mono); font-size: 12px; }
+.src table { border-collapse: collapse; width: 100%; }
+.src td { padding: 0 6px; white-space: pre; vertical-align: top; }
+.src td.ln { color: var(--muted); text-align: right; user-select: none; width: 1%; }
+.src td.cv { text-align: right; width: 1%; font-size: 11px; user-select: none; }
+.src td.cv.hit { color: var(--ok); } .src td.cv.miss { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.src td.mk { width: 1%; user-select: none; }
+.src tr.hl td { background: var(--hl); }
+.src tr.cur td { background: var(--sel); }
+.src .id { cursor: pointer; border-bottom: 1px dotted var(--muted); }
+.src .id:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.src .kw { color: var(--accent2); }
+.src .cm { color: var(--muted); }
+.src .st { color: var(--warn); }
+.srcbar { display: flex; gap: 8px; align-items: center; padding: 4px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; flex-wrap: wrap; }
+h3 { margin: 6px 0 4px; font-size: 13px; }
+h4 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.chip { display: inline-block; font-family: var(--mono); font-size: 11.5px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; margin: 1px 2px; cursor: pointer; }
+.chip:hover { border-color: var(--accent); }
+.chip.chg { border-color: var(--cursor); }
+.chip .cv { color: var(--accent); }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: var(--panel); }
+.stmt { font-family: var(--mono); font-size: 12px; cursor: pointer; padding: 1px 4px; border-radius: 4px; }
+.stmt:hover { background: var(--panel2); }
+.loc { color: var(--accent); cursor: pointer; font-family: var(--mono); font-size: 12px; }
+.loc:hover { text-decoration: underline; }
+table.grid { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.grid th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: 2px 4px; position: sticky; top: 0; background: var(--panel); }
+table.grid td { border-bottom: 1px solid var(--grid); padding: 2px 4px; }
+table.grid tr.click { cursor: pointer; }
+table.grid tr.click:hover td { background: var(--panel2); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; min-width: 60px; }
+.bar i { display: block; height: 100%; background: var(--ok); }
+.tree ul { list-style: none; margin: 0; padding-left: 14px; }
+.tree > ul { padding-left: 0; }
+.tree li { white-space: nowrap; }
+.tree .n { cursor: pointer; padding: 0 3px; border-radius: 4px; }
+.tree .n:hover { background: var(--panel2); }
+.tree .n.sel { background: var(--sel); }
+.siglist { font-family: var(--mono); font-size: 12px; margin-top: 6px; }
+.siglist div { cursor: pointer; padding: 0 4px; border-radius: 4px; display: flex; gap: 6px; }
+.siglist div:hover { background: var(--panel2); }
+#schem { width: 100%; height: 100%; display: block; cursor: grab; }
+#schem text { font: 11px var(--mono); fill: var(--text); }
+#schem .nb rect { fill: var(--panel2); stroke: var(--line); }
+#schem .nb.proc rect { stroke: var(--accent2); }
+#schem .nb.cell rect { stroke: var(--accent); stroke-width: 1.5; }
+#schem .nb.port rect { fill: var(--panel); stroke: var(--muted); }
+#schem .nb.net rect { fill: var(--panel); stroke: var(--wave); }
+#schem .nb.focus rect { stroke: var(--cursor); stroke-width: 2.5; }
+#schem .nb { cursor: pointer; }
+#schem path.e { fill: none; stroke: var(--muted); stroke-width: 1.1; opacity: .75; }
+#schem path.e.back { stroke-dasharray: 4 3; }
+#schem path.e:hover { stroke: var(--accent); opacity: 1; stroke-width: 2; }
+.toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 6px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
+.toast.on { opacity: .92; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 12px; }
+.pill { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+.pill.bad { border-color: var(--bad); } .pill.ok { border-color: var(--ok); }
+code.cmd { display: block; font-family: var(--mono); font-size: 12px; background: var(--panel2); padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
+@media (max-width: 760px) {
+  main { flex-direction: column; }
+  #left { width: 100%; height: 38%; resize: none; border-right: none; border-bottom: 1px solid var(--line); }
+  #names, #cursorinfo { width: 150px; min-width: 150px; }
+  #find { width: 160px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">ODS</span><span id="title" class="sub"></span>
+  <div class="tools">
+    <button id="back" title="Back (Alt+Left)">&#9664;</button>
+    <button id="fwd" title="Forward (Alt+Right)">&#9654;</button>
+    <label class="muted">Time <input id="timebox" size="11" title="e.g. 355ns, 1.2us, 355000"></label>
+    <button id="bmadd" title="Bookmark the cursor time">&#9734; Bookmark</button>
+    <select id="bmlist"><option value="">Bookmarks</option></select>
+    <input id="find" placeholder="Add signal (part of a name)" list="siglist" autocomplete="off">
+    <datalist id="siglist"></datalist>
+    <button id="theme" title="Light or dark">&#9680;</button>
+  </div>
+</header>
+<main>
+  <aside id="left">
+    <nav class="tabs" id="ltabs">
+      <button data-tab="hier" class="on">Design</button>
+      <button data-tab="asserts">Assertions</button>
+      <button data-tab="cov">Coverage</button>
+      <button data-tab="uvm">UVM</button>
+      <button data-tab="txn">Transactions</button>
+    </nav>
+    <section class="tabbody on" id="tab-hier"></section>
+    <section class="tabbody" id="tab-asserts"></section>
+    <section class="tabbody" id="tab-cov"></section>
+    <section class="tabbody" id="tab-uvm"></section>
+    <section class="tabbody" id="tab-txn"></section>
+  </aside>
+  <div id="right">
+    <div id="wavepane">
+      <div id="wavebar">
+        <button id="zin" title="Zoom in (+)">+</button><button id="zout" title="Zoom out (-)">&minus;</button>
+        <button id="zfit" title="Whole run (F)">Fit</button>
+        <span class="sep"></span>
+        <button id="eprev" title="Previous change of the selected signal (Left)">&#8676; edge</button>
+        <button id="enext" title="Next change of the selected signal (Right)">edge &#8677;</button>
+        <span class="sep"></span>
+        <select id="radix" title="Radix of the selected signal"><option value="auto">auto</option><option value="hex">hex</option><option value="dec">dec</option><option value="bin">bin</option></select>
+        <button id="rowup" title="Move up">&#8593;</button><button id="rowdn" title="Move down">&#8595;</button>
+        <button id="rowdel" title="Remove (Del)">Remove</button><button id="rowclr">Clear</button>
+        <span class="sep"></span>
+        <span class="muted" id="wavehint">Click: cursor. Ctrl+wheel: zoom. Shift+wheel or drag the time axis: pan.</span>
+      </div>
+      <div id="axisrow"><div id="cursorinfo"></div><canvas id="axis"></canvas></div>
+      <div id="wavescroll"><div id="names"></div><canvas id="wave"></canvas></div>
+    </div>
+    <div id="split" title="Drag to resize"></div>
+    <div id="bottom">
+      <nav class="tabs" id="btabs">
+        <button data-tab="src" class="on">Source</button>
+        <button data-tab="drv">Drivers</button>
+        <button data-tab="why">Why (cause chain)</button>
+        <button data-tab="sch">Schematic</button>
+        <button data-tab="log">Log</button>
+        <button data-tab="tt">Time travel</button>
+      </nav>
+      <section class="tabbody on src" id="tab-src"></section>
+      <section class="tabbody pad" id="tab-drv"></section>
+      <section class="tabbody pad" id="tab-why"></section>
+      <section class="tabbody" id="tab-sch"></section>
+      <section class="tabbody" id="tab-log"></section>
+      <section class="tabbody pad" id="tab-tt"></section>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<script id="ods-data" type="application/json">/*ODS_DATA*/{}</script>
+<script src="ods_viewer.js"></script>
+</body>
+</html>

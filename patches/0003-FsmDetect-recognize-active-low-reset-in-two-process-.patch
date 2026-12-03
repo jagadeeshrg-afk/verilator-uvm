@@ -1,0 +1,422 @@
+From de704497f355f673638cbda8fed0fbc91610d25e Mon Sep 17 00:00:00 2001
+From: jagadeeshrg-afk <263742186+jagadeeshrg-afk@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 18:43:22 +0000
+Subject: [PATCH] FsmDetect: recognize active-low reset in two-process FSMs
+
+The experimental FSM coverage extractor silently skipped FSMs whose
+register process uses an active-low reset, such as
+
+    if (!rst_n) state_q <= IDLE; else state_q <= state_d;
+
+Earlier passes canonicalize that guard to 'if (rst_n) <commit> else
+<reset>', and the ternary form 'state_q <= !rst_n ? IDLE : state_d' to
+'rst_n ? state_d : IDLE'. The register matchers only accepted the reset
+in the first arm, so such FSMs got no state or arc coverage, and no
+warning.
+
+- matchRegisterAlways: try the reset guard's arms in the stated order,
+  then swapped, and mark the reset condition activeLow when swapped.
+- directCondStateVarAssign: accept the canonicalized active-low ternary.
+
+The lowering already honors FsmResetCondDesc::activeLow when it rebuilds
+the reset condition for reset arcs.
+
+Add t_cover_fsm_active_low_reset: a two-process FSM with an active-low
+reset that also updates a second register in the same always_ff. The
+reset is asserted again while in RUN, so the RUN->IDLE reset arc is
+counted exactly once. The test fails without this change (no FSM
+coverage points are emitted).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/V3FsmDetect.cpp                           |  92 ++++++++++------
+ .../t/t_cover_fsm_active_low_reset.out        | 101 ++++++++++++++++++
+ .../t/t_cover_fsm_active_low_reset.py         |  35 ++++++
+ test_regress/t/t_cover_fsm_active_low_reset.v |  91 ++++++++++++++++
+ 4 files changed, 289 insertions(+), 30 deletions(-)
+ create mode 100644 test_regress/t/t_cover_fsm_active_low_reset.out
+ create mode 100755 test_regress/t/t_cover_fsm_active_low_reset.py
+ create mode 100644 test_regress/t/t_cover_fsm_active_low_reset.v
+
+diff --git a/src/V3FsmDetect.cpp b/src/V3FsmDetect.cpp
+index 09fc047..34854e0 100644
+--- a/src/V3FsmDetect.cpp
++++ b/src/V3FsmDetect.cpp
+@@ -1002,19 +1002,23 @@ class FsmDetectVisitor final : public VNVisitor {
+         return assp;
+     }
+ 
+-    // Match 'state = reset ? CONST : next', an active high reset folded into the commit
++    // Match 'state = reset ? CONST : next', a reset folded into the commit. An
++    // active low 'state = !rst_n ? CONST : next' reaches this pass canonicalized
++    // to 'state = rst_n ? next : CONST', which is matched with activeLow set.
+     static AstNodeAssign* directCondStateVarAssign(AstNode* nodep, AstVarScope*& stateVscp,
+                                                    AstVarScope*& fromVscp, AstNodeExpr*& condp,
+-                                                   FsmStateValue& resetValue) {
++                                                   FsmStateValue& resetValue, bool& activeLow) {
+         AstNodeAssign* const assp = VN_CAST(nodep, NodeAssign);
+         if (!assp) return nullptr;
+         AstVarRef* const lhsp = VN_CAST(assp->lhsp()->baseFromp(true), VarRef);
+         AstCond* const rhsp = VN_CAST(assp->rhsp(), Cond);
+         if (!rhsp || !lhsp) return nullptr;
+-        AstVarRef* const elsep = VN_CAST(rhsp->elsep(), VarRef);
+-        if (!elsep) return nullptr;
+-        if (constValueStatus(rhsp->thenp(), resetValue) != ConstValueStatus::OK) return nullptr;
+-        fromVscp = elsep->varScopep();
++        activeLow = !VN_IS(rhsp->elsep(), VarRef);
++        AstVarRef* const nextp = VN_CAST(activeLow ? rhsp->thenp() : rhsp->elsep(), VarRef);
++        if (!nextp) return nullptr;
++        AstNodeExpr* const resetValuep = activeLow ? rhsp->elsep() : rhsp->thenp();
++        if (constValueStatus(resetValuep, resetValue) != ConstValueStatus::OK) return nullptr;
++        fromVscp = nextp->varScopep();
+         stateVscp = lhsp->varScopep();
+         condp = rhsp->condp();
+         return assp;
+@@ -1431,8 +1435,41 @@ class FsmDetectVisitor final : public VNVisitor {
+         stateSpace.states.at(stateSpace.labels.at(value).stateIndex).first = label.text;
+     }
+ 
++    // Match the two arms of a register process's top-level reset guard:
++    // resetBranchp holds the constant reset assignment, commitBranchp the
++    // 'state <= next' commit.
++    static bool matchResetGuardedCommit(AstIf* ifp, AstNode* resetBranchp,
++                                        AstNode* commitBranchp, AstVarScope*& stateVscp,
++                                        AstVarScope*& nextVscp,
++                                        std::vector<FsmResetArcDesc>& resetArcs) {
++        if (!resetBranchp || !commitBranchp) return false;
++        AstVarScope* resetStateVscp = nullptr;
++        const ResetAssignStatus resetStatus
++            = collectConstStateAssigns(resetBranchp, resetStateVscp, resetArcs);
++        const bool emptyResetBranch = resetStatus == ResetAssignStatus::EMPTY;
++        if (emptyResetBranch) {
++            resetArcs.clear();
++        } else if (resetStatus == ResetAssignStatus::NONE) {
++            resetArcs.clear();
++            FsmStateValue resetValue;
++            AstNode* const resetNodep = singleMeaningfulBranch(resetBranchp);
++            UASSERT_OBJ(resetNodep, ifp, "reset fallback requires a non-empty reset branch");
++            AstNodeAssign* const resetAssp
++                = directConstStateAssignNode(resetNodep, resetStateVscp, resetValue);
++            if (!resetAssp) return false;
++            resetArcs.emplace_back(resetValue, resetAssp);
++        } else if (resetStatus == ResetAssignStatus::MULTI_SAME_STATE) {
++            resetArcs.clear();
++        }
++        AstNode* const commitNodep = singleMeaningfulBranch(commitBranchp);
++        UASSERT_OBJ(commitNodep, ifp, "register reset match requires a non-empty commit branch");
++        if (!nodeStateVarAssign(commitNodep, stateVscp, nextVscp)) return false;
++        if (!emptyResetBranch && resetStateVscp != stateVscp) return false;
++        return true;
++    }
++
+     // Strict Phase 1 matcher for register processes: either a bare state
+-    // commit, or a top-level reset guard whose else path is that commit.
++    // commit, or a top-level reset guard with that commit in its other arm.
+     static bool matchRegisterAlways(AstAlways* alwaysp, AstScope* scopep,
+                                     FsmRegisterCandidate& cand) {
+         if (!alwaysp->sentreep() || !alwaysp->sentreep()->hasEdge()) return false;
+@@ -1446,38 +1483,33 @@ class FsmDetectVisitor final : public VNVisitor {
+         if (AstIf* const ifp = VN_CAST(nodep, If)) {
+             // Any reset condition is accepted; only a plain signal is described
+             if (!ifp->elsesp()) return false;
+-            AstVarScope* resetStateVscp = nullptr;
+-            const ResetAssignStatus resetStatus
+-                = collectConstStateAssigns(ifp->thensp(), resetStateVscp, cand.resetArcs());
+-            const bool emptyResetBranch = resetStatus == ResetAssignStatus::EMPTY;
+-            if (emptyResetBranch) {
+-                cand.resetArcs().clear();
+-            } else if (resetStatus == ResetAssignStatus::NONE) {
+-                cand.resetArcs().clear();
+-                FsmStateValue resetValue;
+-                AstNode* const thenNodep = singleMeaningfulBranch(ifp->thensp());
+-                UASSERT_OBJ(thenNodep, ifp, "reset fallback requires a non-empty reset branch");
+-                AstNodeAssign* const resetAssp
+-                    = directConstStateAssignNode(thenNodep, resetStateVscp, resetValue);
+-                if (!resetAssp) return false;
+-                cand.resetArcs().emplace_back(resetValue, resetAssp);
+-            } else if (resetStatus == ResetAssignStatus::MULTI_SAME_STATE) {
++            // An active low 'if (!rst_n) <reset> else <commit>' reaches this pass
++            // canonicalized to 'if (rst_n) <commit> else <reset>', so when the
++            // then-arm is not the reset, try the arms the other way round.
++            bool activeLow = false;
++            if (!matchResetGuardedCommit(ifp, ifp->thensp(), ifp->elsesp(), stateVscp, nextVscp,
++                                         cand.resetArcs())) {
+                 cand.resetArcs().clear();
++                stateVscp = nullptr;
++                nextVscp = nullptr;
++                if (!matchResetGuardedCommit(ifp, ifp->elsesp(), ifp->thensp(), stateVscp,
++                                             nextVscp, cand.resetArcs())) {
++                    return false;
++                }
++                activeLow = true;
+             }
+-            AstNode* const elseNodep = singleMeaningfulBranch(ifp->elsesp());
+-            UASSERT_OBJ(elseNodep, ifp, "register reset match requires a non-empty commit branch");
+-            if (!nodeStateVarAssign(elseNodep, stateVscp, nextVscp)) return false;
+-            if (!emptyResetBranch && resetStateVscp != stateVscp) return false;
+             cand.resetCond() = describeResetCond(ifp->condp());
++            cand.resetCond().activeLow = activeLow;
+             cand.hasResetCond(cand.resetCond().varScopep != nullptr);
+         } else {
+             AstNodeExpr* resetCondp = nullptr;
+             FsmStateValue resetValue;
+-            // Note the active low 'reset ? next : CONST' form is not accepted
+-            if (AstNodeAssign* const assp
+-                = directCondStateVarAssign(nodep, stateVscp, nextVscp, resetCondp, resetValue)) {
++            bool activeLow = false;
++            if (AstNodeAssign* const assp = directCondStateVarAssign(
++                    nodep, stateVscp, nextVscp, resetCondp, resetValue, activeLow)) {
+                 cand.resetArcs().emplace_back(resetValue, assp);
+                 cand.resetCond() = describeResetCond(resetCondp);
++                cand.resetCond().activeLow = activeLow;
+                 cand.hasResetCond(cand.resetCond().varScopep != nullptr);
+             } else if (!nodeStateVarAssign(nodep, stateVscp, nextVscp)) {
+                 return false;
+diff --git a/test_regress/t/t_cover_fsm_active_low_reset.out b/test_regress/t/t_cover_fsm_active_low_reset.out
+new file mode 100644
+index 0000000..340591c
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_active_low_reset.out
+@@ -0,0 +1,101 @@
++//      // verilator_coverage annotation
++        // DESCRIPTION: Verilator: FSM coverage active-low reset two-process test
++        //
++        // This file ONLY is placed under the Creative Commons Public Domain.
++        // SPDX-FileCopyrightText: 2026 Wilson Snyder
++        // SPDX-License-Identifier: CC0-1.0
++        
++        // Two-process FSM whose register process uses an active-low reset
++        // ('if (!rst_n)') and also updates a second register. Verilator canonicalizes
++        // that guard to 'if (rst_n) <commit> else <reset>', which the FSM extractor
++        // used to reject. The reset is asserted again while the FSM is in RUN, so the
++        // RUN->IDLE reset arc must be counted once; with the reset polarity inverted,
++        // normal clocks would be counted as reset arcs instead.
++        
++        module fsm_active_low (
++            input logic clk,
++            input logic rst_n,
++            input logic start
++        );
++          typedef enum logic [1:0] {
++            IDLE = 2'd0,
++            RUN = 2'd1,
++            DONE = 2'd2
++          } state_t;
++        
++          state_t state_q, state_d;
++          logic [7:0] timer_q, timer_d;
++        
++          always_comb begin
++            state_d = state_q;
++            timer_d = timer_q;
++%000003     case (state_q)
++        // [FSM coverage]
++%000001        // [fsm_arc t.dut.state_q::DONE->IDLE]
++%000002        // [fsm_arc t.dut.state_q::IDLE->RUN]
++%000001        // [fsm_arc t.dut.state_q::RUN->DONE]
++%000001        // [fsm_arc t.dut.state_q::RUN->IDLE]
++%000001        // [fsm_state t.dut.state_q::DONE]
++%000003        // [fsm_state t.dut.state_q::IDLE]
++%000002        // [fsm_state t.dut.state_q::RUN]
++              IDLE: begin
++                state_d = start ? RUN : IDLE;
++                timer_d = 8'd2;
++              end
++              RUN: begin
++                state_d = (timer_q == 8'd0) ? DONE : RUN;
++                timer_d = timer_q - 8'd1;
++              end
++              DONE: state_d = IDLE;
++              default: state_d = IDLE;
++            endcase
++          end
++        
++          always_ff @(posedge clk or negedge rst_n) begin
++            if (!rst_n) begin
++              state_q <= IDLE;
++              timer_q <= 8'd0;
++            end
++            else begin
++              state_q <= state_d;
++              timer_q <= timer_d;
++            end
++          end
++        endmodule
++        
++        module t (
++            input logic clk
++        );
++          logic rst_n;
++          logic start;
++          integer cyc;
++        
++          fsm_active_low dut (
++              .clk(clk),
++              .rst_n(rst_n),
++              .start(start)
++          );
++        
++          initial begin
++            rst_n = 1'b0;
++            start = 1'b0;
++            cyc = 0;
++          end
++        
++          always @(posedge clk) begin
++            cyc <= cyc + 1;
++            if (cyc == 1) rst_n <= 1'b1;  // release reset
++            if (cyc == 2) start <= 1'b1;  // IDLE -> RUN
++            if (cyc == 3) start <= 1'b0;  // RUN counts down, then DONE -> IDLE
++            if (cyc == 9) start <= 1'b1;  // IDLE -> RUN again
++            if (cyc == 10) start <= 1'b0;
++            if (cyc == 11) rst_n <= 1'b0;  // reset while in RUN: RUN -> IDLE reset arc
++            if (cyc == 12) rst_n <= 1'b1;
++            if (cyc == 16) begin
++              $write("*-* All Finished *-*\n");
++              $finish;
++            end
++          end
++        
++        endmodule
++        
+diff --git a/test_regress/t/t_cover_fsm_active_low_reset.py b/test_regress/t/t_cover_fsm_active_low_reset.py
+new file mode 100755
+index 0000000..ad4ee19
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_active_low_reset.py
+@@ -0,0 +1,35 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: FSM coverage active-low reset two-process test
++#
++# This program is free software; you can redistribute it and/or modify it
++# under the terms of either the GNU Lesser General Public License Version 3
++# or the Perl Artistic License Version 2.0.
++# SPDX-FileCopyrightText: 2026 Wilson Snyder
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import os
++
++import vltest_bootstrap
++
++test.scenarios('simulator')
++
++test.compile(verilator_flags2=['--cc --coverage-fsm'])
++
++test.execute()
++
++# The FSM must be detected at all. Check the fresh coverage data: an annotated
++# file left over from an earlier run would hide a missing FSM.
++test.file_grep(test.obj_dir + "/coverage.dat", r"fsm_arc")
++
++test.run(cmd=[
++    os.environ["VERILATOR_ROOT"] + "/bin/verilator_coverage",
++    "--annotate",
++    test.obj_dir + "/annotated",
++    "--include-reset-arcs",
++    test.obj_dir + "/coverage.dat",
++],
++         verilator_run=True)
++
++test.files_identical(test.obj_dir + "/annotated/" + test.name + ".v", test.golden_filename)
++
++test.passes()
+diff --git a/test_regress/t/t_cover_fsm_active_low_reset.v b/test_regress/t/t_cover_fsm_active_low_reset.v
+new file mode 100644
+index 0000000..00fb21b
+--- /dev/null
++++ b/test_regress/t/t_cover_fsm_active_low_reset.v
+@@ -0,0 +1,91 @@
++// DESCRIPTION: Verilator: FSM coverage active-low reset two-process test
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Wilson Snyder
++// SPDX-License-Identifier: CC0-1.0
++
++// Two-process FSM whose register process uses an active-low reset
++// ('if (!rst_n)') and also updates a second register. Verilator canonicalizes
++// that guard to 'if (rst_n) <commit> else <reset>', which the FSM extractor
++// used to reject. The reset is asserted again while the FSM is in RUN, so the
++// RUN->IDLE reset arc must be counted once; with the reset polarity inverted,
++// normal clocks would be counted as reset arcs instead.
++
++module fsm_active_low (
++    input logic clk,
++    input logic rst_n,
++    input logic start
++);
++  typedef enum logic [1:0] {
++    IDLE = 2'd0,
++    RUN = 2'd1,
++    DONE = 2'd2
++  } state_t;
++
++  state_t state_q, state_d;
++  logic [7:0] timer_q, timer_d;
++
++  always_comb begin
++    state_d = state_q;
++    timer_d = timer_q;
++    case (state_q)
++      IDLE: begin
++        state_d = start ? RUN : IDLE;
++        timer_d = 8'd2;
++      end
++      RUN: begin
++        state_d = (timer_q == 8'd0) ? DONE : RUN;
++        timer_d = timer_q - 8'd1;
++      end
++      DONE: state_d = IDLE;
++      default: state_d = IDLE;
++    endcase
++  end
++
++  always_ff @(posedge clk or negedge rst_n) begin
++    if (!rst_n) begin
++      state_q <= IDLE;
++      timer_q <= 8'd0;
++    end
++    else begin
++      state_q <= state_d;
++      timer_q <= timer_d;
++    end
++  end
++endmodule
++
++module t (
++    input logic clk
++);
++  logic rst_n;
++  logic start;
++  integer cyc;
++
++  fsm_active_low dut (
++      .clk(clk),
++      .rst_n(rst_n),
++      .start(start)
++  );
++
++  initial begin
++    rst_n = 1'b0;
++    start = 1'b0;
++    cyc = 0;
++  end
++
++  always @(posedge clk) begin
++    cyc <= cyc + 1;
++    if (cyc == 1) rst_n <= 1'b1;  // release reset
++    if (cyc == 2) start <= 1'b1;  // IDLE -> RUN
++    if (cyc == 3) start <= 1'b0;  // RUN counts down, then DONE -> IDLE
++    if (cyc == 9) start <= 1'b1;  // IDLE -> RUN again
++    if (cyc == 10) start <= 1'b0;
++    if (cyc == 11) rst_n <= 1'b0;  // reset while in RUN: RUN -> IDLE reset arc
++    if (cyc == 12) rst_n <= 1'b1;
++    if (cyc == 16) begin
++      $write("*-* All Finished *-*\n");
++      $finish;
++    end
++  end
++
++endmodule
+-- 
+2.53.0
+

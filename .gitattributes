@@ -1,0 +1,3 @@
+# The scripts run in WSL / Linux: keep LF line endings on every checkout,
+# Windows included.
+* text=auto eol=lf

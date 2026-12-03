@@ -1,0 +1,100 @@
+# The GTKWave features on the traffic controller's UVM waveform, in a fresh
+# harness (patched GTKWave): test/step.sh -f regression.steps
+# Coordinates are for the 1560x960 main window at 0,0 and the source window
+# moved to 680,340.
+pause 2
+xd windowsize $(mainwin) 1560 960
+pause 0.8
+check 'gtkwave::setMarker 2000000; list patched=[ods::patched] marker=[gtkwave::getMarker]' 'patched=1 marker=2000000'
+new
+
+# double-click in the signal tree: the signal, then the inputs of its drivers
+xd mousemove 20 130 click 1
+pause 0.8
+xd mousemove 38 153 click 1
+pause 0.8
+xd mousemove 94 176 click 1
+pause 0.8
+xd mousemove 110 603 click --repeat 2 --delay 60 1
+pause 2
+expect 'ods: emergency_mode is driven by: mode_i'
+xd mousemove 110 787 click --repeat 2 --delay 60 1
+pause 2
+expect 'ods: green_len_ew is driven by: traffic_len_ew_i'
+check 'set _s [gtkwave::getDisplayedSignals]; set _a [lsearch $_s *.emergency_mode]; set _b [lsearch $_s *.mode_i*]; list unique=[expr {[llength $_s] == [llength [lsort -unique $_s]]}] order=[expr {$_a >= 0 && $_b > $_a}]' 'unique=1 order=1'
+shot r1_tree_dclick
+
+# f: full view; z z: zoom in around the marker; Shift+Z: out; f
+focus
+xd key f
+pause 0.6
+check 'list start=[gtkwave::getWindowStartTime] end=[gtkwave::getWindowEndTime]' 'start=0 end=6[0-9]{6}$'
+xd key z
+pause 0.5
+check 'set _s [gtkwave::getWindowStartTime]; set _e [gtkwave::getWindowEndTime]; set ::_w1 [expr {$_e - $_s}]; list centred=[expr {abs(($_s + $_e) / 2 - 2000000) < ($_e - $_s) / 20}] narrower=[expr {$::_w1 < 6000000}]' 'centred=1 narrower=1'
+xd key z
+pause 0.5
+check 'set _s [gtkwave::getWindowStartTime]; set _e [gtkwave::getWindowEndTime]; set ::_w2 [expr {$_e - $_s}]; list centred=[expr {abs(($_s + $_e) / 2 - 2000000) < ($_e - $_s) / 20}] narrower=[expr {$::_w2 < $::_w1}]' 'centred=1 narrower=1'
+xd key shift+z
+pause 0.5
+check 'list wider=[expr {[gtkwave::getWindowEndTime] - [gtkwave::getWindowStartTime] > $::_w2}]' 'wider=1'
+xd key f
+pause 0.6
+check 'list start=[gtkwave::getWindowStartTime]' 'start=0$'
+
+# right-click state_q: Driver, then Load
+xd mousemove 380 190 click 3
+pause 1
+shot r2_popup
+xd mousemove 432 207 click 1
+pause 2.5
+expect 'ods: state_q is driven by: state_d, rst_ni, clk_i'
+haswin '^GTKWave source: traffic_controller.sv'
+xd windowmove $(srcwin) 680 340
+pause 0.5
+xd mousemove 380 190 click 3
+pause 1
+xd mousemove 427 232 click 1
+pause 2.5
+expect 'ods: state_q drives: state_d, timer_d'
+shot r3_load
+
+# t on timer_q (selected through Tcl: rows have moved) at 2 us
+check 'gtkwave::unhighlightSignalsFromList [gtkwave::getDisplayedSignals]; gtkwave::highlightSignalsFromList [list {sim_top.tb.dut.timer_q[7:0]}]; list marker=[gtkwave::getMarker]' 'marker=2000000'
+focus
+xd key t
+pause 4
+expect 'traffic_controller.sv:391 .*timer_q = 14 \(was 15\)'
+shot r4_t_timer
+
+# the marker moves (the time under x=1000 depends on the signal pane's
+# width): the values follow, and timer_q is traced again at the new time,
+# in the source window only (no rows added)
+check 'set ::_n [llength [gtkwave::getDisplayedSignals]]; list rows=$::_n' 'rows='
+xd mousemove 1000 200 click 1
+pause 2
+expect 'ods: traffic_controller.sv:391 +timer_q = [0-9a-f]+ \(was [0-9a-f]+\), set at [2-6][0-9]{6}ps'
+check 'list moved=[expr {[gtkwave::getMarker] > 2000000}] same_rows=[expr {[llength [gtkwave::getDisplayedSignals]] == $::_n}]' 'moved=1 same_rows=1'
+shot r5_marker_moved
+
+# double-click timer_d on line 391 in the source window: its driver
+xd mousemove 922 807 click --repeat 2 --delay 60 1
+pause 4
+expect 'ods: traffic_controller.sv:[0-9]+ +timer_d = [0-9a-f]+ \(was [0-9a-f]+\)'
+shot r6_src_dclick
+# the marker moves back to about 0.6 us: timer_d's driver there
+check 'set ::_n [llength [gtkwave::getDisplayedSignals]]; list rows=$::_n' 'rows='
+xd mousemove 700 200 click 1
+pause 2
+expect 'ods: traffic_controller.sv:[0-9]+ +timer_d = [0-9a-f]+ \(was [0-9a-f]+\), set at [0-9]{5,6}ps'
+check 'list same_rows=[expr {[llength [gtkwave::getDisplayedSignals]] == $::_n}]' 'same_rows=1'
+shot r7_follow_timer_d
+# Backspace: back to timer_q, traced again at this marker; Esc closes the window
+xd windowfocus --sync $(srcwin)
+xd key BackSpace
+pause 2
+expect 'ods: traffic_controller.sv:391 +timer_q = [0-9a-f]+ \(was [0-9a-f]+\), set at [0-9]{5,6}ps'
+shot r8_back
+xd key Escape
+pause 1
+nowin '^GTKWave source'
