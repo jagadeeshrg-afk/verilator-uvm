@@ -49,8 +49,8 @@ The work is a set of git branches plus files in these places:
 | Pushed branches: FSM fixes 5 to 7 | Each on top of the one before, pushed 2026-12-02: https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-ifchain-arcs (head `c39fcb1`, FSM arcs inside if-chain branches, on top of `3fae042`), https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-branch-ternary (head `dca13ad`, ternaries under branch coverage) and https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-nonenum-hold (head `64573dd`, holds in FSMs without an enum; has all seven fixes) |
 | Pushed branch: assertion fix 8 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-same-edge-pass (head `6f35f78`, pass actions on a failing edge, on top of `64573dd`; pushed 2026-12-03; has the first eight fixes) |
 | Pushed branch: assertion fix 9 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-or-reject (head `778ead6`, an `or` that fails, on top of `6f35f78`; pushed 2026-12-03; has all nine fixes) |
-| Local branch: UVM debug capture | `ovs-uvm-debug` (head `7661c4e`, `--uvm-debug`, on top of `778ead6`; committed 2026-12-03, not pushed) |
-| Local branch: four-state simulation | `four-state` (head `c99b9cb`, `--x-prop`, on top of `7661c4e`; committed 2026-12-04, not pushed), checked out in the worktree below |
+| Pushed branch: UVM debug capture | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/ovs-uvm-debug (head `7661c4e`, `--uvm-debug`, on top of `778ead6`; committed 2026-12-03, pushed 2026-12-04) |
+| Pushed branch: four-state simulation | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/four-state (head `c99b9cb`, `--x-prop`, on top of `7661c4e`; committed and pushed 2026-12-04; has all eleven commits), checked out in the worktree below |
 | Verilator worktree for the new work (WSL) | `/home/jagadeesh/vl-ovs`: a git worktree of the clone with its own build (`export VERILATOR_ROOT=~/vl-ovs`); test logs in `~/vl-ovs-tests` |
 | Verilator source clone (WSL) | `/home/jagadeesh/verilator`, from Windows `\\wsl.localhost\Ubuntu\home\jagadeesh\verilator` |
 | Remotes in the clone | `origin` = the fork, `upstream` = verilator/verilator |
@@ -59,7 +59,7 @@ The work is a set of git branches plus files in these places:
 | Accellera UVM 2020.3.2 kit | `/home/jagadeesh/uvm` (not `/root/uvm`) |
 | Work area (WSL) | `/home/jagadeesh/vl-work` (probes, UVM bus testbench, test logs) |
 | This folder (durable copy) | `C:\Users\Jagadeesh\Documents\Default Project\verilator-uvm` |
-| This folder in git (pushed 2026-12-03) | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/tools: branch `tools`, its own history apart from Verilator's. The folder is the working copy: commit here and push with Windows git (Python caches and editor swap files are ignored). |
+| This folder in git (first pushed 2026-12-03, last 2026-12-04) | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/tools: branch `tools`, its own history apart from Verilator's. The folder is the working copy: commit here and push with Windows git (Python caches and editor swap files are ignored). |
 | Traffic controller project | `C:\Users\Jagadeesh\Documents\Default Project\nemotron\projects\traffic_controller` (moved here on 17 Nov) |
 | Traffic controller Verilator flow | `...\nemotron\projects\traffic_controller\sim\verilator` |
 | ODS debugger toolkit | `C:\Users\Jagadeesh\Documents\Default Project\verilator-uvm\ods` (`ods.py`, `README.md`) |
@@ -86,8 +86,8 @@ The work is a set of git branches plus files in these places:
 | `patches/0007-FsmDetect-accept-holds-in-non-enum-FSMs.patch` | Seventh pushed commit, holds in FSMs without an enum (`64573dd`), as a git patch |
 | `patches/0008-Run-the-pass-action-of-an-attempt-that-passes-on-a-f.patch` | The local commit `6f35f78` (pass actions on a failing edge) as a git patch |
 | `patches/0009-Reject-an-or-of-fixed-length-sequences-when-every-op.patch` | The pushed commit `778ead6` (an `or` that fails) as a git patch |
-| `patches/0010-Add-uvm-debug-record-UVM-factory-topology-sequence-a.patch` | The local commit `7661c4e` (`--uvm-debug`, not pushed) as a git patch |
-| `patches/0011-Add-x-prop-four-state-simulation-with-X-masks.patch` | The local commit `c99b9cb` (`--x-prop`, not pushed) as a git patch (`git am` all eleven, in order, onto a fresh clone) |
+| `patches/0010-Add-uvm-debug-record-UVM-factory-topology-sequence-a.patch` | The pushed commit `7661c4e` (`--uvm-debug`) as a git patch |
+| `patches/0011-Add-x-prop-four-state-simulation-with-X-masks.patch` | The pushed commit `c99b9cb` (`--x-prop`) as a git patch (`git am` all eleven, in order, onto a fresh clone) |
 | `scripts/json2stems.py` | Builds GTKWave's "stems" file (for its source browser) from Verilator 5.055 `--json-only` output |
 | `ods/` | ODS debugger toolkit: `ods.py` command line, `odslib/` modules, `viewer/` (HTML page template), `replay/` (checkpoint harness template), `tests/` (with `tests/data`, a `--uvm-debug` capture and its testbench), `README.md` |
 | `gtkwave/` | The patched GTKWave (done item 26): `overlay/src/` (changed and new GTKWave sources), `gtkwave-3.3.126-ods.patch` (the same as one patch), `build.sh` (fetch, setup, build, patch), `packages-build.txt`, `packages-test.txt`, `test/` (GUI test: `gui_harness.sh`, `step.sh`, `regression.steps`, `xkbshim.c`), `README.md` |
@@ -408,7 +408,7 @@ The work is a set of git branches plus files in these places:
     database** (2026-12-03; usage: `README_TOOL_USAGE.md` section 7 and
     `ods/README.md`; Verilator details: `TOOL_UPDATES.md`).
     - **Simulator:** `verilator --uvm-debug` (commit `7661c4e` on branch
-      `ovs-uvm-debug`, worktree `~/vl-ovs`, not pushed; patch 0010). The
+      `ovs-uvm-debug`, worktree `~/vl-ovs`, pushed 2026-12-04; patch 0010). The
       bundled UVM 2020.3.2 package carries hooks that only this option
       compiles in, placed without moving any line. The run writes
       `ovs_uvm_debug.jsonl`: every factory creation with the override chain
@@ -444,7 +444,7 @@ The work is a set of git branches plus files in these places:
       "read 0x" counts read like hex, `db build` accepted missing files, and a
       database made from a VCD alone had no signal names to search.
 28. **Four-state X simulation, `--x-prop`** (2026-12-04; commit `c99b9cb` on
-    branch `four-state`, on top of `7661c4e`, not pushed; patch 0011; usage:
+    branch `four-state`, on top of `7661c4e`, pushed the same day; patch 0011; usage:
     `README_TOOL_USAGE.md` section 3; details: `TOOL_UPDATES.md`).
     - **Simulator:** a new pass, V3XProp, gives every four-state variable a
       mask of its unknown bits (`v__Vxp`, traced beside it) and carries it
@@ -541,11 +541,11 @@ and under `not` several matching attempts give one failure. Experiments:
       so it would need porting before it could be offered there.
     - The Tcl 8.6.17 behaviour could be reported to Tcl and to GTKWave.
       Reporting needs your OK.
-11. **`--uvm-debug` (done item 27) is committed only locally** (`7661c4e` on
-    `ovs-uvm-debug`). Pushing it to the fork needs your OK. `t_dist_lint_py`
-    was not run, because mypy, pylint and ruff are not installed.
-12. **`--x-prop` (done item 28) is committed only locally** (`c99b9cb` on
-    `four-state`, on top of `7661c4e`). Pushing it needs your OK. Not covered
+11. **`--uvm-debug` (done item 27)** is pushed (`7661c4e` on
+    `ovs-uvm-debug`, 2026-12-04, on your OK). `t_dist_lint_py` was not run,
+    because mypy, pylint and ruff are not installed.
+12. **`--x-prop` (done item 28)** is pushed (`c99b9cb` on `four-state`, on
+    top of `7661c4e`, 2026-12-04, on your OK). Not covered
     yet: Z as a value of its own (it reads as X, so Z propagation, bus
     resolution and strengths are missing), unpacked arrays, class and
     interface members, variables of functions and tasks (a call returns X
@@ -655,7 +655,7 @@ worktree with its own build:
 ```bash
 . ~/vl-deps/env.sh
 cd ~/vl-ovs && export VERILATOR_ROOT=$PWD
-git status                              # on four-state (not pushed), on top of ovs-uvm-debug
+git status                              # on four-state (pushed), on top of ovs-uvm-debug
 nice -n 19 ionice -c3 make -C src opt -j2   # WSL has 4 GB: keep -j2
 cd test_regress && t/t_uvm_ovs_debug.py # about 4.5 minutes
 t/t_xprop.py && t/t_xprop_pessimistic.py && t/t_xprop_trace.py

@@ -28,7 +28,7 @@ Everything runs in WSL Ubuntu, without root.
 | Tool | Version | Location |
 |---|---|---|
 | Verilator | 5.055 devel, with our fixes (branch `sva-or-reject`) | `~/verilator`, run in place: `~/verilator/bin/verilator`, `~/verilator/bin/verilator_coverage` |
-| Verilator with `--uvm-debug` and `--x-prop` | The same plus `--uvm-debug` (branch `ovs-uvm-debug`) and four-state simulation, `--x-prop` (branch `four-state` on top of it); neither pushed | `~/vl-ovs`, a second worktree of the clone with its own build: `~/vl-ovs/bin/verilator` with `VERILATOR_ROOT=~/vl-ovs` (sections 3 and 7) |
+| Verilator with `--uvm-debug` and `--x-prop` | The same plus `--uvm-debug` (branch `ovs-uvm-debug`) and four-state simulation, `--x-prop` (branch `four-state` on top of it); both pushed to the fork | `~/vl-ovs`, a second worktree of the clone with its own build: `~/vl-ovs/bin/verilator` with `VERILATOR_ROOT=~/vl-ovs` (sections 3 and 7) |
 | Old Verilator (do not use) | 5.032 Ubuntu package | `/usr/bin/verilator`, `/usr/bin/verilator_coverage`: this is what plain `verilator` runs (see section 2) |
 | Build helpers | autoconf, help2man, m4, bison, z3, LZ4 | `~/vl-deps` (load with `. ~/vl-deps/env.sh`); binaries in `~/vl-deps/root/usr/bin` |
 | GTKWave | 3.3.126 Ubuntu package, unchanged | `/usr/bin/gtkwave`, with `rtlbrowse`, `vcd2fst`, `fst2vcd`, `twinwave` |
@@ -120,7 +120,7 @@ way.
 
 ### Four-state simulation (`--x-prop`)
 
-The Verilator in `~/vl-ovs` (branch `four-state`, not pushed) simulates X:
+The Verilator in `~/vl-ovs` (branch `four-state`) simulates X:
 
 ```bash
 export VERILATOR_ROOT=~/vl-ovs
@@ -198,7 +198,7 @@ is not installed in WSL).
 
 The clone is on `sva-or-reject` (all nine fixes). The worktree `~/vl-ovs` is
 on `four-state` (`--x-prop`), on top of `ovs-uvm-debug` (`--uvm-debug`), on
-top of the nine; neither is pushed. Rebuild it with
+top of the nine; both are pushed (2026-12-04). Rebuild it with
 `nice -n 19 ionice -c3 make -C src opt -j2` (WSL has 4 GB). `PROGRESS.md`
 lists every branch, which are pushed, and how to restore the fixes on a fresh
 clone (`git am` the files in `patches/` in order). Commit from WSL git; push
