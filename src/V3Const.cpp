@@ -34,6 +34,7 @@
 #include "V3String.h"
 #include "V3UniqueNames.h"
 #include "V3Width.h"
+#include "V3XProp.h"
 
 #include <algorithm>
 #include <memory>
@@ -1850,6 +1851,7 @@ class ConstVisitor final : public VNVisitor {
                    && node1p->isPure());
     }
     bool ifSameAssign(const AstIf* nodep) {
+        if (V3XProp::pending()) return false;  // An X condition must keep IF semantics
         const AstNodeAssign* const thensp = VN_CAST(nodep->thensp(), NodeAssign);
         const AstNodeAssign* const elsesp = VN_CAST(nodep->elsesp(), NodeAssign);
         if (!thensp || thensp->nextp()) return false;  // Must be SINGLE statement
@@ -3931,7 +3933,7 @@ class ConstVisitor final : public VNVisitor {
                     UINFO(4, "IF({x}) ; => ; : " << nodep);
                     VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
                 }
-            } else if (!AstNode::afterCommentp(nodep->thensp())) {
+            } else if (!AstNode::afterCommentp(nodep->thensp()) && !V3XProp::pending()) {
                 UINFO(4, "IF({x}) nullptr {...} => IF(NOT{x}}: " << nodep);
                 AstNodeExpr* const condp = nodep->condp();
                 AstNodeStmt* const elsesp = nodep->elsesp();
@@ -3946,7 +3948,7 @@ class ConstVisitor final : public VNVisitor {
                 nodep->branchPred(nodep->branchPred().invert());
             } else if (((VN_IS(nodep->condp(), Not) && nodep->condp()->width() == 1)
                         || VN_IS(nodep->condp(), LogNot))
-                       && nodep->thensp() && nodep->elsesp()) {
+                       && nodep->thensp() && nodep->elsesp() && !V3XProp::pending()) {
                 UINFO(4, "IF(NOT {x})  => IF(x) swapped if/else" << nodep);
                 AstNodeExpr* const condp
                     = VN_AS(nodep->condp(), NodeUniop)->lhsp()->unlinkFrBackWithNext();

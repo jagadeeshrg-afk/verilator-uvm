@@ -121,6 +121,7 @@
 #include "V3Waiver.h"
 #include "V3Width.h"
 #include "V3WidthCommit.h"
+#include "V3XProp.h"
 
 #include <ctime>
 
@@ -304,6 +305,10 @@ static void process() {
         if (!v3Global.opt.serializeOnly()) {
             // Lift expressions out of statements.
             V3LiftExpr::liftExprAll(v3Global.rootp());
+
+            // Four-state simulation: a mask of unknown bits beside each four-state
+            // variable (before V3Unknown removes X constants)
+            if (V3XProp::enabled()) V3XProp::xpropAll(v3Global.rootp());
 
             // Move assignments from X into MODULE temps.
             // (Before flattening, so each new X variable is shared between all scopes of that

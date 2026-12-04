@@ -368,6 +368,7 @@ RAW_OBJS_PCH_ASTNOMT = \
   V3Width.o \
   V3WidthCommit.o \
   V3WidthSel.o \
+  V3XProp.o \
 
 # verilator_coverage
 VLCOV_OBJS = \

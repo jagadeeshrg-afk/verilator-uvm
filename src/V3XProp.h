@@ -1,0 +1,40 @@
+// -*- mode: C++; c-file-style: "cc-mode" -*-
+//*************************************************************************
+// DESCRIPTION: Verilator: Four-state X propagation (--x-prop)
+//
+// Code available from: https://verilator.org
+//
+//*************************************************************************
+//
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of either the GNU Lesser General Public License Version 3
+// or the Perl Artistic License Version 2.0.
+// SPDX-FileCopyrightText: 2026-2026 Wilson Snyder
+// SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
+//
+//*************************************************************************
+
+#ifndef VERILATOR_V3XPROP_H_
+#define VERILATOR_V3XPROP_H_
+
+#include "config_build.h"
+#include "verilatedos.h"
+
+#include <string>
+
+class AstNetlist;
+
+//============================================================================
+
+class V3XProp final {
+public:
+    // Set the mode from --x-prop; false if the name is not a mode
+    static bool mode(const std::string& name);
+    static bool enabled();
+    // Enabled and not run yet: earlier passes keep IF statements as written, so an X
+    // condition gets IF semantics
+    static bool pending();
+    static void xpropAll(AstNetlist* nodep) VL_MT_DISABLED;
+};
+
+#endif  // Guard

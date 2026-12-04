@@ -2652,6 +2652,37 @@ Summary:
         end
 
 
+.. option:: --x-prop <mode>
+
+   Simulates X and Z values (four-state simulation). Each four-state
+   variable gets a mask that marks its unknown bits, traced beside it as
+   :code:`<name>__Vxp`. Operators, assignments, ports and instance pins
+   carry the mask, following the IEEE 1800 rules for 0, 1 and X operands,
+   so an X spreads through the design. Variables that are neither
+   continuously driven nor initialized start as X; top-level inputs driven
+   from C++ are known; an unconnected input is X, and so is a select past
+   the end of a vector or an array.
+
+   With "--x-prop optimistic", an X condition in an ``if`` takes the else
+   branch and a ``case`` matches as with ``===``, as IEEE 1800 specifies.
+
+   With "--x-prop pessimistic", an X condition in an ``if``, a ``case`` or
+   a ``?:`` sets everything the statement or expression assigns to X. An
+   ``if`` or ``case`` that assigns no four-state variable (one that only
+   calls :code:`$display`, say) behaves as with "optimistic".
+
+   With "--x-prop off", the default, values are two-state.
+
+   :code:`$isunknown`, ``===`` and ``!==`` read the masks.
+
+   Not yet covered: unpacked arrays, class and interface members, the
+   variables of functions and tasks (a call returns X when an argument has
+   an X bit), Z as a value of its own (an unknown bit is X, so a ``z`` bit
+   of a plain ``case`` item matches nothing), ``case inside`` and ``case
+   matches``, a ``casex`` item that is not a constant and a ``casez`` one
+   holding a ``z`` (with "optimistic", an X selector bit reads as 0 there),
+   X in :code:`$display`, and edges to and from X.
+
 .. option:: --xml-only
 
    Removed in 5.046.

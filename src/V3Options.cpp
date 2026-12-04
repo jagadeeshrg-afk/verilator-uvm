@@ -27,6 +27,7 @@
 #include "V3Os.h"
 #include "V3PreShell.h"
 #include "V3String.h"
+#include "V3XProp.h"
 
 // clang-format off
 #include <sys/types.h>
@@ -2066,6 +2067,14 @@ void V3Options::parseOptsList(FileLine* fl, const string& optdir, int argc,
         }
     });
     DECL_OPTION("-x-initial-edge", OnOff, &m_xInitialEdge);
+    DECL_OPTION("-x-prop", CbVal, [fl](const char* valp) {
+        if (!V3XProp::mode(valp)) {
+            fl->v3error("Unknown setting for --x-prop: '"
+                        << valp << "'\n"
+                        << fl->warnMore()
+                        << "... Suggest 'optimistic', 'pessimistic', or 'off'");
+        }
+    });
 
     DECL_OPTION("-y", CbVal, [this, &optdir](const char* valp) {
         addIncDirUser(parseFileArg(optdir, string{valp}));

@@ -1,0 +1,4 @@
+%Error: Unknown setting for --x-prop: 'bad_one'
+        ... Suggest 'optimistic', 'pessimistic', or 'off'
+        ... See the manual at https://verilator.org/verilator_doc.html?v=latest for more assistance.
+%Error: Exiting due to
