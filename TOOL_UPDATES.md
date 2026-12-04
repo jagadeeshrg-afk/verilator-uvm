@@ -19,15 +19,18 @@ simulator itself (factory overrides, conflicts and replacement chains, the
 component tree, sequences with items, arbitration and locks, the config and
 resource databases), ODS shows it with a Resources tab and transactions linked
 to waveform and source, and `ods.py db` keeps a whole run in one indexed SQLite
-database.
+database. Since 2026-12-04, `verilator --x-prop` simulates X: each four-state
+variable carries a mask of its unknown bits, `if`, `case` and `?:` follow an
+optimistic or a pessimistic mode, and ODS reads the masks, so its views show X
+and `ods.py xmerge` writes a VCD in which GTKWave shows them.
 
 ## Summary
 
 | Tool | Before | Now | What was done |
 |---|---|---|---|
-| **Verilator** | 5.032 Ubuntu package; could not compile UVM | **5.055 devel**, built from source in `~/verilator` (WSL Ubuntu) without root | Built from source; four assertion-engine fixes and five FSM coverage fixes. All nine commits are pushed to the public fork: seven by 2026-12-02 (the three newest that day: `c39fcb1`, FSM arcs inside if-chain branches; `dca13ad`, ternaries under branch coverage; `64573dd`, holds in FSMs without an enum), then on 2026-12-03 the eighth, `6f35f78` (pass actions on a failing edge), and the ninth, `778ead6` (an `or` that fails, and one action per attempt under `not`). Also on 2026-12-03, a new option `--uvm-debug` (UVM debug capture in the simulator, `7661c4e`) on branch `ovs-uvm-debug` in the worktree `~/vl-ovs`, committed locally, not pushed |
+| **Verilator** | 5.032 Ubuntu package; could not compile UVM | **5.055 devel**, built from source in `~/verilator` (WSL Ubuntu) without root | Built from source; four assertion-engine fixes and five FSM coverage fixes. All nine commits are pushed to the public fork: seven by 2026-12-02 (the three newest that day: `c39fcb1`, FSM arcs inside if-chain branches; `dca13ad`, ternaries under branch coverage; `64573dd`, holds in FSMs without an enum), then on 2026-12-03 the eighth, `6f35f78` (pass actions on a failing edge), and the ninth, `778ead6` (an `or` that fails, and one action per attempt under `not`). Also on 2026-12-03, a new option `--uvm-debug` (UVM debug capture in the simulator, `7661c4e`) on branch `ovs-uvm-debug` in the worktree `~/vl-ovs`, committed locally, not pushed. On 2026-12-04, a new option `--x-prop` (four-state X simulation, optimistic or pessimistic; `c99b9cb`) on branch `four-state` on top of it, also committed locally, not pushed |
 | **GTKWave** | 3.3.126 | 3.3.126: the system's unchanged in `/usr/bin`, and a **patched build** in `~/vl-deps/gtkwave` (2026-12-03) | The system's opens the traffic controller's `wave.vcd`. Its source browser (wave to source) works with Verilator 5.055 through `json2stems.py`, and since 2026-12-02 it is part of the traffic flow: `make browse` builds the stems file and an FST copy of `wave.vcd` for browsing only (approved by you; simulations still write VCD). The patched build (section "GTKWave code changes") adds driver tracing in GTKWave itself and fixes three GTKWave bugs; `make ods-gtkwave` and `make browse` use it when it is installed. Checked on a virtual display: 23 of 23 GUI checks |
-| **ODS (new)** | No driver tracing, source-to-wave, assertion, coverage, UVM, transaction or schematic views; no time travel | `verilator-uvm/ods`: `ods.py` (Python standard library only), an HTML debugger page, GTKWave session scripts | Reads the `--json-only` netlist, the VCD, coverage `.dat` files and logs. Checked on the traffic controller: 18,586 value changes explained (cause chains) in 1.4 s; found a clock race in `tb_simple`, fixed with your OK; the assertion evaluator finds all 17 self-test failures at Verilator's times; the DUT replay matches the recorded outputs and restores any of 15 checkpoints; GTKWave scripts checked in GTKWave (signals, marker, enum names, double-click tracing, `ods::why`). Since 2026-12-03: `ods.py driver` (the one assignment behind a value, with its decisions and inputs), `ods.py serve` (a helper that answers the GTKWave session in about 1 ms after loading once) and the session's answers to the patched GTKWave. Later that day: `ods.py uvm-debug` (13 text views of a `--uvm-debug` capture), the page's run-time UVM views (factory findings and chains, topology, sequence tree, arbitration, locks), a Resources tab (config DB, resource DB, lookup tracing), transaction correlation (click a transaction: cursor, zoom, its signals, its class and sequence source lines and the driver messages it caused), and `ods.py db` (the unified verification database: one SQLite file with full-text search; a 162 MB database of 2 million value changes and 250,403 UVM records opens in 73 ms and searches in under 8 ms). 39 tests (`ods/tests`). Wired into the flow as `make ods`, `ods-gtkwave`, `ods-replay` |
+| **ODS (new)** | No driver tracing, source-to-wave, assertion, coverage, UVM, transaction or schematic views; no time travel | `verilator-uvm/ods`: `ods.py` (Python standard library only), an HTML debugger page, GTKWave session scripts | Reads the `--json-only` netlist, the VCD, coverage `.dat` files and logs. Checked on the traffic controller: 18,586 value changes explained (cause chains) in 1.4 s; found a clock race in `tb_simple`, fixed with your OK; the assertion evaluator finds all 17 self-test failures at Verilator's times; the DUT replay matches the recorded outputs and restores any of 15 checkpoints; GTKWave scripts checked in GTKWave (signals, marker, enum names, double-click tracing, `ods::why`). Since 2026-12-03: `ods.py driver` (the one assignment behind a value, with its decisions and inputs), `ods.py serve` (a helper that answers the GTKWave session in about 1 ms after loading once) and the session's answers to the patched GTKWave. Later that day: `ods.py uvm-debug` (13 text views of a `--uvm-debug` capture), the page's run-time UVM views (factory findings and chains, topology, sequence tree, arbitration, locks), a Resources tab (config DB, resource DB, lookup tracing), transaction correlation (click a transaction: cursor, zoom, its signals, its class and sequence source lines and the driver messages it caused), and `ods.py db` (the unified verification database: one SQLite file with full-text search; a 162 MB database of 2 million value changes and 250,403 UVM records opens in 73 ms and searches in under 8 ms). Since 2026-12-04 it reads the masks of a `--x-prop` run: X in every view, `ods.py xmerge` (a VCD with the masks merged, for GTKWave), and the value a run starts with is explained as that, not blamed on a clock edge. 43 tests (`ods/tests`). Wired into the flow as `make ods`, `ods-gtkwave`, `ods-replay` |
 | **wavetools** | Not installed, so waveform-compare tests reported false "VCD miscompares" | `wavediff` and `wavecat` v0.1.3 in `~/vl-deps/root/usr/bin` (no root) | Downloaded 2026-12-02 from the hudson-trading/wavetools GitHub release that Verilator's CI pins (`wavetools-v0.1.3-linux-x86_64.tar.gz`, 1.4 MB, SHA-256 `f2766462…5660`). The three coverage trace tests now pass with a real compare |
 | **UVM library** | Not usable with Verilator 5.032 | Accellera UVM 2020.3.2 in `/home/jagadeesh/uvm`; the flows compile Verilator's bundled copy of the same version | Compiles and runs under Verilator 5.055, without DPI (the flows) and with DPI (checked 2026-12-02) |
 | **Helper tools** | autoconf, help2man, z3 and LZ4 missing | Unpacked into `~/vl-deps` without root; load with `. ~/vl-deps/env.sh` | autoconf and help2man build Verilator; z3 is needed for constrained `randomize()`; LZ4 enables FST, which is not used |
@@ -125,6 +128,60 @@ clone, `~/vl-ovs` (its own build; `~/verilator` is unchanged). Committed
   `t_dist_lint_py` cannot run here (mypy, pylint and ruff are not installed);
   both new Python files compile.
 - The capture of this test is ODS's test fixture (`ods/tests/data`).
+
+### `--x-prop`: four-state simulation (commit `c99b9cb`, not pushed)
+
+Branch `four-state`, on top of `7661c4e` in the worktree `~/vl-ovs`.
+Committed 2026-12-04 and saved as
+`patches/0011-Add-x-prop-four-state-simulation-with-X-masks.patch`; 14 files,
++1815 and -2 lines. Pushing needs your OK. Usage: `README_TOOL_USAGE.md`
+section 3, "Four-state simulation".
+
+| File | Change |
+|---|---|
+| `src/V3XProp.cpp`, `src/V3XProp.h` (new) | The pass, after V3LiftExpr and before V3Unknown. Each four-state integral variable `v` gets a mask `v__Vxp` (1 = unknown), declared and traced beside it; module ports and instance pins get mask ports and pins. Every assignment also assigns the mask, computed with the IEEE 1800 0/1/X rules for `&`, `\|`, `^`, `~`, reductions, `==`, `!=`, `==?`, `&&`, `\|\|`, `!`, `?:`, `/`, `%`, shifts, selects and concatenation (any other operator is all X when an operand has an X); the value bits of an X are 0. `if`, `case`, loops, `@(v)`, `$isunknown`, `===` and `!==` follow the mode. Variables that are neither initialized nor continuously driven start as X, and so do unconnected inputs and selects past the end of a vector or an array. Counts in `--stats` (`XProp, ...`) |
+| `src/V3Const.cpp` | While `--x-prop` has not run yet, an `if` is kept as written: no merge of two assignments into `?:` (its condition would take the two-state type of a constant), no swap of `if (!c)` branches, no `if (c) ; else` turned into `if (!c)`. Each of these changes what an X condition does |
+| `src/V3Options.cpp`, `src/Verilator.cpp`, `src/Makefile_obj.in` | The option (`off`, `optimistic`, `pessimistic`; anything else is an error), the pass, the build |
+| `bin/verilator`, `docs/guide/exe_verilator.rst` | Option summary line and documentation, including what is not covered yet |
+| `test_regress/t/t_xprop.v` with `t_xprop.py`, `t_xprop_pessimistic.py`, `t_xprop_trace.py` (new) | X through operators, `if`, `case`/`casez`/`casex` (with an X selector, `?` items and items that are not constants), `?:`, ports, an unconnected input, functions, registers, selects past the end; `$countones`, `$onehot`; the optimistic and pessimistic results of each; the trace with masks |
+| `test_regress/t/t_flag_x_prop_bad.py`, `.out` (new) | A wrong mode is an error |
+
+- Checks: the four new tests pass. Every Verilator `case`, `casez`, `if` and
+  X test (84: `t_case*`, `t_casez*`, `t_if*`, `t_x_*`, `t_unknown*`) was run
+  with the option in each mode: 67 pass in both. Of the 13 that fail only with
+  the option, 6 check `--x-assign` or `--x-initial` values, which `--x-prop`
+  replaces for four-state variables; `t_case_unique_overlap` waits for a value
+  that stays X; the other 6 check optimizer statistics, except that in
+  pessimistic mode one of them is `t_case_cond_item`, where an item with an
+  `x` or a `z` constant makes the target X, by that mode's rule. One more,
+  `t_iface_capture_debug`, fails here without the option too. Two samples of 100 regression
+  tests (random seeds 1 and 7): 97 pass in optimistic mode and 93 in
+  pessimistic mode; the failures that happen only with the option check
+  statistics or generated code (`t_case_decoder`, `t_case_table_tiny`,
+  `t_const_pool`, `t_inst_tree_inl0_pub1`, `t_always_reorder`) or wait for a
+  value that stays X (`t_case_unique_overlap`, `t_clk_inp_init`). Verilator's
+  whitespace, copyright, docs-options, docs-style, test-style, C++ style and
+  untracked-file checks pass.
+- Traffic controller, `tb_simple` built with `--x-prop` (in a private folder,
+  `~/vl-ovs-tests/traffic_xprop_<mode>`; the project's own builds are
+  untouched): PASS in both modes, 970 cycles, 0 errors, 0 assertion failures.
+  `--stats`: 130 masks, 248 assignments, 102 conditions, 1 case statement,
+  112 temporaries. Of 124 traced signals, 6 are X at some time in optimistic
+  mode and 21 in pessimistic mode (there the DUT's lamp outputs too), none at
+  the end: the DUT's state and timer registers are X until the reset at 5 ns,
+  two testbench flags until Test 6 first sets them. ODS explains such a value
+  as the one the run starts with ("no assignment had run yet (X: nothing has
+  written it)").
+- Found and fixed with those runs: a `z` item bit matched an X selector bit;
+  an item that is not a constant, copied into the widened case, left X
+  constants where V3Case cannot take them (now computed before the case); the
+  mask of a select that may pass the end used the select's narrow index, which
+  Verilator's bounds check then cut short (wrong values in `t_inst_slice` and
+  `t_const_pool`); widened items reported overlaps that only an X selector can
+  hit (they now keep their own location only where an overlap is a real one);
+  a `?` inside a `casez` item that is not a constant lost its wildcard (such a
+  statement now matches two-state values with `optimistic`, and the `?` is no
+  X with `pessimistic`).
 
 ## GTKWave code changes
 
@@ -259,7 +316,11 @@ In `nemotron\projects\traffic_controller\sim\verilator`:
 - `--uvm-debug` instruments only the UVM 2020.3.2 package (both variants in
   `test_regress/t/uvm`); `nodist/ovs_uvm_instrument` would need patterns for
   other UVM versions. Not pushed, and not offered upstream.
-- Four-state (X/Z) simulation, SDF timing, UPF power, VHDL, AMS and FSDB.
+- `--x-prop` does not cover yet: Z as a value of its own, unpacked arrays,
+  class and interface members, variables of functions and tasks, X in
+  `$display`, edges to and from X, `case inside` and `case matches`. Not
+  pushed, and not offered upstream.
+- SDF timing, UPF power, VHDL, AMS and FSDB.
 - UVM HDL backdoor access (`uvm_hdl_*`): UVM with DPI now runs, but the
   backdoor also needs signals made visible through VPI; not tried.
 - An FSM coverage quirk found while testing, not investigated: an FSM whose

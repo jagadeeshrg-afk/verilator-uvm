@@ -199,7 +199,11 @@ def explain(design, wave, ev, name, time, before=False):
         t = 0
     raw = sig.trace.at(t)
     step = {"net": name, "time": t, "value": ev.show(name, raw),
-            "prev": ev.show(name, sig.trace.before(t)) if t else None, "causes": []}
+            "prev": ev.show(name, sig.trace.before(t)) if t else None, "causes": [],
+            # the value the dump starts with; unknown: it has x or z bits
+            "initial": sig.trace.before(t) is None,
+            "unknown": any(ch in "xXzZ" for ch in (raw or "")),
+            "driven": bool(design.nets.get(name) and design.nets[name].drivers)}
     te, causes = ev.causes(name, t)
     for c in causes:
         drv = c["driver"]
@@ -252,6 +256,14 @@ def explain(design, wave, ev, name, time, before=False):
         cd["sources_now"] = srcs
         step["causes"].append(cd)
     return step
+
+
+def no_cause_note(step):
+    """Why a step has no assignment: the value the run starts with, or none found."""
+    if step.get("initial") and step.get("driven"):
+        return ("the value the run starts with: no assignment had run yet"
+                + (" (X: nothing has written it)" if step.get("unknown") else ""))
+    return "no assignment found (top-level input, or not in the netlist)"
 
 
 def why(design, wave, name, time, depth=6):
@@ -440,6 +452,7 @@ def driver_at(design, wave, name, time=None, loads=False):
                        + (" ..." if len(outs) > 24 else ""))
         return res
 
+    step = None
     if time is not None and wave is not None and wave.find(name) is not None:
         ev = Evaluator(design, wave)
         step = explain(design, wave, ev, name, time)
@@ -494,8 +507,10 @@ def driver_at(design, wave, name, time=None, loads=False):
         return res
     place(site)
     count = len(net.drivers)
-    res["note"] = (f"{_tail(name, name)}: {count} driver statement(s)"
-                   + (f" (no assignment found at {fmt(time)})" if time is not None else "")
+    why_not = f" (no assignment found at {fmt(time)})" if time is not None else ""
+    if step and "error" not in step and step.get("initial") and step.get("driven"):
+        why_not = f" (at {fmt(time)}, {no_cause_note(step)})"
+    res["note"] = (f"{_tail(name, name)}: {count} driver statement(s)" + why_not
                    + "; inputs: " + (", ".join(_tail(n, name) for n in ins[:24]) or "(none)")
                    + (" ..." if len(ins) > 24 else ""))
     return res

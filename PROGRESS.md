@@ -20,7 +20,7 @@ built here:
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Verilog (IEEE 1364) | Works (two-state) | Traffic controller RTL simulates |
+| Verilog (IEEE 1364) | Works (two-state; X with `--x-prop` since 2026-12-04) | Traffic controller RTL simulates, also with `--x-prop` (done item 28) |
 | SystemVerilog (IEEE 1800) | Mostly works; gaps listed below | 36 of 54 one-construct probes accepted |
 | UVM (IEEE 1800.2) | Unmodified Accellera UVM 2020.3.2 runs, with or without DPI | Traffic UVM testbench and UVM bus testbench run; bus tests pass. With DPI (2026-12-02): traffic UVM testbench, 0 UVM warnings |
 | VCD waveforms + GTKWave | Works | Traffic flow writes `wave.vcd`; GTKWave 3.3.126 loads it (164 signals, checked 2026-12-01). Source navigation works through `make browse`, on an FST copy made only for browsing (done item 16). Debugger features (driver tracing, cause chains, source to wave, assertion, coverage, UVM and transaction views, schematics, time travel) through ODS: `make ods`, `ods-gtkwave`, `ods-replay` (done item 23). Inside GTKWave since 2026-12-03, with a patched build: `t` traces the selected signal's driver at the marker to its source line, Driver and Load on the signal menu, a source window with the values at the marker that follows it, `z`/`Shift+Z`/`f` zoom (done item 26) |
@@ -32,8 +32,9 @@ Of the wider wish list, SDF, UPF, VHDL and AMS are not started; see
 ODS (done item 23). Since 2026-12-03 the simulator records UVM debug data
 itself (`--uvm-debug`: factory, topology, sequences, config and resource
 databases), and ODS shows it and keeps a whole run in one indexed database
-(done item 27). Four-state X/Z simulation is the item in progress
-(2026-12-04).
+(done item 27). Since 2026-12-04 it simulates X with `--x-prop`, optimistic
+or pessimistic, and ODS shows the X (done item 28); Z is not yet a value of
+its own.
 
 ## Where everything is
 
@@ -48,7 +49,8 @@ The work is a set of git branches plus files in these places:
 | Pushed branches: FSM fixes 5 to 7 | Each on top of the one before, pushed 2026-12-02: https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-ifchain-arcs (head `c39fcb1`, FSM arcs inside if-chain branches, on top of `3fae042`), https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-branch-ternary (head `dca13ad`, ternaries under branch coverage) and https://github.com/jagadeeshrg-afk/verilator-uvm/tree/fsm-cov-nonenum-hold (head `64573dd`, holds in FSMs without an enum; has all seven fixes) |
 | Pushed branch: assertion fix 8 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-same-edge-pass (head `6f35f78`, pass actions on a failing edge, on top of `64573dd`; pushed 2026-12-03; has the first eight fixes) |
 | Pushed branch: assertion fix 9 | https://github.com/jagadeeshrg-afk/verilator-uvm/tree/sva-or-reject (head `778ead6`, an `or` that fails, on top of `6f35f78`; pushed 2026-12-03; has all nine fixes) |
-| Local branch: UVM debug capture | `ovs-uvm-debug` (head `7661c4e`, `--uvm-debug`, on top of `778ead6`; committed 2026-12-03, not pushed), checked out in the worktree below |
+| Local branch: UVM debug capture | `ovs-uvm-debug` (head `7661c4e`, `--uvm-debug`, on top of `778ead6`; committed 2026-12-03, not pushed) |
+| Local branch: four-state simulation | `four-state` (head `c99b9cb`, `--x-prop`, on top of `7661c4e`; committed 2026-12-04, not pushed), checked out in the worktree below |
 | Verilator worktree for the new work (WSL) | `/home/jagadeesh/vl-ovs`: a git worktree of the clone with its own build (`export VERILATOR_ROOT=~/vl-ovs`); test logs in `~/vl-ovs-tests` |
 | Verilator source clone (WSL) | `/home/jagadeesh/verilator`, from Windows `\\wsl.localhost\Ubuntu\home\jagadeesh\verilator` |
 | Remotes in the clone | `origin` = the fork, `upstream` = verilator/verilator |
@@ -84,7 +86,8 @@ The work is a set of git branches plus files in these places:
 | `patches/0007-FsmDetect-accept-holds-in-non-enum-FSMs.patch` | Seventh pushed commit, holds in FSMs without an enum (`64573dd`), as a git patch |
 | `patches/0008-Run-the-pass-action-of-an-attempt-that-passes-on-a-f.patch` | The local commit `6f35f78` (pass actions on a failing edge) as a git patch |
 | `patches/0009-Reject-an-or-of-fixed-length-sequences-when-every-op.patch` | The pushed commit `778ead6` (an `or` that fails) as a git patch |
-| `patches/0010-Add-uvm-debug-record-UVM-factory-topology-sequence-a.patch` | The local commit `7661c4e` (`--uvm-debug`, not pushed) as a git patch (`git am` all ten, in order, onto a fresh clone) |
+| `patches/0010-Add-uvm-debug-record-UVM-factory-topology-sequence-a.patch` | The local commit `7661c4e` (`--uvm-debug`, not pushed) as a git patch |
+| `patches/0011-Add-x-prop-four-state-simulation-with-X-masks.patch` | The local commit `c99b9cb` (`--x-prop`, not pushed) as a git patch (`git am` all eleven, in order, onto a fresh clone) |
 | `scripts/json2stems.py` | Builds GTKWave's "stems" file (for its source browser) from Verilator 5.055 `--json-only` output |
 | `ods/` | ODS debugger toolkit: `ods.py` command line, `odslib/` modules, `viewer/` (HTML page template), `replay/` (checkpoint harness template), `tests/` (with `tests/data`, a `--uvm-debug` capture and its testbench), `README.md` |
 | `gtkwave/` | The patched GTKWave (done item 26): `overlay/src/` (changed and new GTKWave sources), `gtkwave-3.3.126-ods.patch` (the same as one patch), `build.sh` (fetch, setup, build, patch), `packages-build.txt`, `packages-test.txt`, `test/` (GUI test: `gui_harness.sh`, `step.sh`, `regression.steps`, `xkbshim.c`), `README.md` |
@@ -440,6 +443,33 @@ The work is a set of git branches plus files in these places:
       errors. Found and fixed on the way: a narrow window hid the left panel,
       "read 0x" counts read like hex, `db build` accepted missing files, and a
       database made from a VCD alone had no signal names to search.
+28. **Four-state X simulation, `--x-prop`** (2026-12-04; commit `c99b9cb` on
+    branch `four-state`, on top of `7661c4e`, not pushed; patch 0011; usage:
+    `README_TOOL_USAGE.md` section 3; details: `TOOL_UPDATES.md`).
+    - **Simulator:** a new pass, V3XProp, gives every four-state variable a
+      mask of its unknown bits (`v__Vxp`, traced beside it) and carries it
+      through every assignment, operator (IEEE 1800 rules for 0, 1 and X),
+      port and instance pin. Uninitialized, undriven and unconnected
+      signals start X, and a select past the end reads X. `--x-prop
+      optimistic`: an X `if` condition takes the else branch and `case`
+      matches as `===`. `--x-prop pessimistic`: an X condition, selector or
+      item makes every target X, and an X `?:` condition gives all X.
+      `$isunknown`, `===` and `!==` read the masks. V3Const keeps `if`
+      statements whole until the pass has run.
+    - **ODS:** reads the masks (`Wave` merges them; `ods.py xmerge` writes a
+      VCD in which GTKWave shows the x bits), and explains the value a run
+      starts with as that ("no assignment had run yet (X: nothing has written
+      it)") instead of blaming the first clock edge. 43 ODS tests pass.
+    - **Checked:** the four new Verilator tests; every `case`, `casez`, `if`
+      and X test in both modes (67 of 84 pass; the 13 that fail only with
+      the option check statistics or `--x-assign` values, or wait for an X
+      that never leaves, except one in pessimistic mode that follows that
+      mode's rule); two samples of 100
+      regression tests (97 and 93 pass, failures only of those kinds);
+      Verilator's dist checks; the traffic controller's `tb_simple` in both
+      modes (PASS, 0 assertion failures; the DUT registers are X until the
+      reset at 5 ns, nothing is X at the end). The runs found five bugs in
+      the pass, all fixed (`TOOL_UPDATES.md` lists them).
 
 ## Open issues (next work)
 
@@ -514,6 +544,17 @@ and under `not` several matching attempts give one failure. Experiments:
 11. **`--uvm-debug` (done item 27) is committed only locally** (`7661c4e` on
     `ovs-uvm-debug`). Pushing it to the fork needs your OK. `t_dist_lint_py`
     was not run, because mypy, pylint and ruff are not installed.
+12. **`--x-prop` (done item 28) is committed only locally** (`c99b9cb` on
+    `four-state`, on top of `7661c4e`). Pushing it needs your OK. Not covered
+    yet: Z as a value of its own (it reads as X, so Z propagation, bus
+    resolution and strengths are missing), unpacked arrays, class and
+    interface members, variables of functions and tasks (a call returns X
+    when an argument has an X bit), X in `$display` (prints 0), edges to and
+    from X, `case inside` and `case matches`, and with `optimistic` a `casex`
+    item that is not a constant or a `casez` one holding a `z` (an X selector
+    bit reads as 0 there). With the option, Verilator does not report
+    CASEINCOMPLETE, nor CASEOVERLAP for `casex` or items with X: lint without
+    it. Speed and memory on large designs are not measured.
 
 ## Known gaps found by the probes
 
@@ -588,7 +629,7 @@ person-years: it is the gap between Verilator and VCS, Xcelium or Questa.
 | Item | Verilator today (checked in the source or docs) | What it takes | Effort | Recommendation |
 |---|---|---|---|---|
 | Full UVM compatibility | Unmodified UVM 2017-1.0, 2020-3.1 and 2020-3.2 compile and run; our two UVM testbenches run | Run large testbenches (UVM Cookbook, register layer, sequence libraries) and fix what breaks, including the SVA and covergroup gaps above | 6-18 for most production testbenches; open-ended for "all" | **Continue now**: in progress, best value per effort |
-| Four-state simulation | "Mostly a two-state simulator" (docs); X only randomized via `--x-assign` / `--x-initial`; four-state only in constant evaluation | A second bit-plane for every four-state variable through code generation and runtime; X/Z semantics in every operator, `if`, `case`, `===`; teach the optimizers not to fold X away; bus resolution and strengths (`highz`, `pullup` strengths and `trireg` are unsupported today) | 24-48 | Next big item. Agree a design with upstream first, and make it opt-in per module to protect speed |
+| Four-state simulation | Upstream: "mostly a two-state simulator" (docs); X only randomized via `--x-assign` / `--x-initial`. Our branch `four-state` (2026-12-04, done item 28): `--x-prop` keeps a mask of unknown bits beside every four-state variable through operators, assignments, ports and pins, with optimistic or pessimistic `if`, `case` and `?:` | Still missing: Z as a value of its own, with bus resolution and strengths (`highz`, `pullup` strengths and `trireg` are unsupported); unpacked arrays, class and interface members, function and task variables; X in `$display`; edges to and from X; speed measured on large designs; agreeing the design with upstream | 20-40 more | Continue: Z next, then unpacked arrays and X edges. It is opt-in already (one option for the whole design); per module is still to do |
 | SDF timing annotation | `$sdf_annotate` is parsed and ignored with a SPECIFYIGN warning; specify blocks and timing checks are ignored | SDF reader, specify path delays, timing checks with notifiers (need X, so four-state first), interconnect delays, fast scheduling for gate-level netlists | 12-24 after four-state | After four-state. Meanwhile do timing signoff with static timing analysis (for example OpenSTA) |
 | Power-aware UPF | None | UPF (Tcl) reader, power domains and supply nets, corruption to X on power-down (needs four-state), isolation, retention, power state tables | 18-36 after four-state | Defer |
 | Mixed-language VHDL | None | A full VHDL front end into Verilator's AST | 24-60 | Use GHDL instead: `ghdl --synth --out=verilog` turns synthesizable VHDL into Verilog that Verilator compiles. Days of setup; RTL only, no VHDL testbenches |
@@ -608,16 +649,23 @@ make -C src opt                         # rebuild after a source change (about 2
 test_regress/t/t_assert_goto_rep.py     # run one regression test
 ```
 
-The new work (`--uvm-debug`, and the four-state work after it) is in a
-second worktree with its own build:
+The new work (`--uvm-debug`, and `--x-prop` on top of it) is in a second
+worktree with its own build:
 
 ```bash
 . ~/vl-deps/env.sh
 cd ~/vl-ovs && export VERILATOR_ROOT=$PWD
-git status                              # on ovs-uvm-debug (7661c4e, not pushed)
+git status                              # on four-state (not pushed), on top of ovs-uvm-debug
 nice -n 19 ionice -c3 make -C src opt -j2   # WSL has 4 GB: keep -j2
 cd test_regress && t/t_uvm_ovs_debug.py # about 4.5 minutes
+t/t_xprop.py && t/t_xprop_pessimistic.py && t/t_xprop_trace.py
+./driver.py -j 2 --vlt --x-prop optimistic t/t_case_x.py   # any test with --x-prop
 ```
+
+`driver.py` passes options it does not know (`--x-prop MODE`) on to
+Verilator, so any regression test can run four-state. Tests that check
+optimizer statistics, generated code, or `--x-assign`/`--x-initial` values
+fail with it by design.
 
 Push from Windows (Git Bash), not from WSL:
 

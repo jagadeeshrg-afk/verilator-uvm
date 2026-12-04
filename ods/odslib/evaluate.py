@@ -508,6 +508,8 @@ class Evaluator:
             if sig is None or not sig.trace.changed_at(time):
                 continue
             b, a = sig.trace.before(time), sig.trace.at(time)
+            if b is None:  # the value the dump starts with is no edge
+                continue
             e = (edge or "").upper()
             if e in EDGE_POS and not (a == "1" and b != "1"):
                 continue

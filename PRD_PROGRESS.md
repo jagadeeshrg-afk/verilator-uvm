@@ -1,6 +1,6 @@
 # OpenVerify Suite PRD: progress tracker
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-04.
 
 Tracks progress against the OpenVerify Suite PRD (version 1.0, draft):
 `C:\Users\Jagadeesh\Documents\features of verilator 1.docx`. OpenVerify
@@ -21,10 +21,10 @@ date above.
 
 | Area | Requirements | Met | Partial | Not started |
 |---|---|---|---|---|
-| Simulator (OVS) | 18 | 7 | 4 | 7 |
+| Simulator (OVS) | 18 | 7 | 5 | 6 |
 | Debugger (ODS) | 22 | 14 | 8 | 0 |
 | Unified verification database | 1 | 1 | 0 | 0 |
-| **Total** | **41** | **22** | **12** | **7** |
+| **Total** | **41** | **22** | **13** | **6** |
 
 What exists comes from upstream Verilator and GTKWave, plus our own work:
 - **Assertion fixes:** four in Verilator's assertion engine, all pushed to
@@ -70,6 +70,13 @@ What exists comes from upstream Verilator and GTKWave, plus our own work:
   sequences, arbitration, Resources tab, transaction lanes linked to source)
   and `ods.py db` stores it, with the rest of a run, in one indexed SQLite
   database (the unified verification database).
+- **Four-state X simulation** (2026-12-04, branch `four-state` on top of
+  `ovs-uvm-debug`, not pushed): `verilator --x-prop optimistic` or
+  `pessimistic` keeps a mask of unknown bits beside each four-state variable,
+  so an X spreads through operators, assignments, ports and pins, and `if`,
+  `case` and `?:` treat it optimistically (IEEE 1800) or pessimistically.
+  ODS reads the masks: its views show X, and `ods.py xmerge` writes a VCD in
+  which GTKWave shows them. Z is not yet a value of its own.
 
 The system's `/usr/bin/gtkwave` is unchanged; ODS drives it, and the patched
 build, through their Tcl interface.
@@ -79,7 +86,7 @@ build, through their Tcl interface.
 | ID | Requirement | Status | Evidence or gap |
 |---|---|---|---|
 | OVS-FR-001 | Full SystemVerilog compliance | Partial | 36 of 54 one-feature probes (chosen for hard constructs) accepted; our 4 assertion fixes; no compliance suite run yet |
-| OVS-FR-002 | Four-state logic (0, 1, X, Z) | Not started | Verilator is 2-state; `--x-assign` and `--x-initial` only choose values for X |
+| OVS-FR-002 | Four-state logic (0, 1, X, Z) | Partial (2026-12-04) | `verilator --x-prop` (commit `c99b9cb`, branch `four-state`, not pushed). **X propagation:** every four-state variable carries a mask of its unknown bits through assignments, operators (the IEEE 1800 0/1/X rules for logic operators, reductions, `==`, `!=`, `==?`, `&&`, `\|\|`, `!`, `?:`, shifts, division, selects and concatenation; any other operator is all X when an operand has an X), module ports and instance pins; uninitialized, undriven and unconnected signals start X, and a select past the end reads X. **Configurable pessimism:** `optimistic` (IEEE 1800: an X `if` condition takes the else branch, `case` matches as `===`) or `pessimistic` (an X condition, selector or item makes every target X; an X `?:` condition gives all X). `$isunknown`, `===` and `!==` see X; the VCD carries the masks and ODS shows the X. Checked: 4 new tests; all 84 `case`/`if`/X tests in both modes and two samples of 100 regression tests, where the only failures that come with the option check statistics, generated code or `--x-assign` values, or wait for an X that never leaves (and one follows the pessimistic rule); the traffic controller's `tb_simple` passes in both modes. **Gaps:** Z is not a value of its own (it reads as X), so Z propagation, bus resolution and strengths are missing; unpacked arrays, class and interface members, function and task variables, X in `$display`, edges to and from X, `case inside` |
 | OVS-FR-003 | Event scheduler | Partial | `--timing` handles delays, events and fork/join, and our flows use it; not a full event-driven kernel |
 | OVS-FR-004 | Cycle-accurate mode | Met | Verilator's native compiled mode (`--no-timing`), a build option; not benchmarked here |
 | OVS-UVM-001 | UVM 1.2, 2017, 2020 | Partial | UVM 2020.3.2 runs our two UVM testbenches (traffic controller, bus) without DPI, and the traffic controller testbench also with DPI (`--vpi` and the bundled `uvm_dpi.cc`; 0 UVM warnings, 2026-12-02). 2017-1.0 and 2020-3.1 compile and run without DPI. UVM 1.2 not tried |
@@ -134,7 +141,7 @@ build, through their Tcl interface.
 
 | Requirement | Status | Evidence or gap |
 |---|---|---|
-| RTL simulation performance at or above the Verilator baseline | Met | It is Verilator; our 9 fixes touch only assertion code and FSM coverage extraction; not benchmarked. `--uvm-debug` adds work only when it is given |
+| RTL simulation performance at or above the Verilator baseline | Met | It is Verilator; our 9 fixes touch only assertion code and FSM coverage extraction; not benchmarked. `--uvm-debug` and `--x-prop` add work only when they are given |
 | TB-scale databases | Partial (2026-12-03) | Measured on a synthetic run (`tests/test_uvm_debug.py`, `ODS_BENCH=1`): 20,000 signals, 2 million value changes and 250,403 UVM records give a 162 MB database built in 14.7 s. Larger runs not tried; the build reads the whole VCD into memory first |
 | Open a project in under 10 seconds | Met for the database (2026-12-03) | The 162 MB database opens in 73 ms (the open reads only its metadata; queries use indexes). The HTML page is different: it embeds the run and is capped by `--max-changes` |
 | Indexed search in under 1 second | Met (2026-12-03) | SQLite FTS5 with the trigram tokenizer (substring search): 7.3 ms for the slowest of five searches on the 162 MB database; a signal's value at a time takes 0.2 ms |
@@ -144,7 +151,7 @@ build, through their Tcl interface.
 | Release | Item | Status |
 |---|---|---|
 | v1.0 | Full SystemVerilog support | Partial |
-| v1.0 | Four-state simulation | Not started |
+| v1.0 | Four-state simulation | Partial (`--x-prop`: X propagation, optimistic or pessimistic; Z reads as X) |
 | v1.0 | UVM support | Partial |
 | v1.0 | Waveform viewer | Partial (GTKWave, patched with driver tracing, a source window and zoom around the marker; plus the ODS page's waveform view; neither for large data) |
 | v1.0 | Source navigation | Met (both directions, statement level: ODS page, `ods.py src2wave`/`wave2src`, GTKWave `ods::src`, and the patched GTKWave's `t` and source window; module level in rtlbrowse) |
@@ -162,5 +169,6 @@ productivity and workflow replacement have no measurement in place.
 ## Effort
 
 `PROGRESS.md` ("Roadmap for the wider wish list") estimates the simulator-side
-gap alone (four-state, SDF, UPF and the rest) at about 8 to 18 person-years.
+gap alone (the rest of four-state, SDF, UPF and more) at about 8 to 18
+person-years.
 The ODS debugger is a large separate effort on top of that.

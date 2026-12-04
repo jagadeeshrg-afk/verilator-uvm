@@ -28,7 +28,7 @@ Everything runs in WSL Ubuntu, without root.
 | Tool | Version | Location |
 |---|---|---|
 | Verilator | 5.055 devel, with our fixes (branch `sva-or-reject`) | `~/verilator`, run in place: `~/verilator/bin/verilator`, `~/verilator/bin/verilator_coverage` |
-| Verilator with `--uvm-debug` | The same plus `--uvm-debug` (branch `ovs-uvm-debug`, not pushed) | `~/vl-ovs`, a second worktree of the clone with its own build: `~/vl-ovs/bin/verilator` with `VERILATOR_ROOT=~/vl-ovs` (section 7) |
+| Verilator with `--uvm-debug` and `--x-prop` | The same plus `--uvm-debug` (branch `ovs-uvm-debug`) and four-state simulation, `--x-prop` (branch `four-state` on top of it); neither pushed | `~/vl-ovs`, a second worktree of the clone with its own build: `~/vl-ovs/bin/verilator` with `VERILATOR_ROOT=~/vl-ovs` (sections 3 and 7) |
 | Old Verilator (do not use) | 5.032 Ubuntu package | `/usr/bin/verilator`, `/usr/bin/verilator_coverage`: this is what plain `verilator` runs (see section 2) |
 | Build helpers | autoconf, help2man, m4, bison, z3, LZ4 | `~/vl-deps` (load with `. ~/vl-deps/env.sh`); binaries in `~/vl-deps/root/usr/bin` |
 | GTKWave | 3.3.126 Ubuntu package, unchanged | `/usr/bin/gtkwave`, with `rtlbrowse`, `vcd2fst`, `fst2vcd`, `twinwave` |
@@ -118,6 +118,52 @@ Builds `file.sv` (top module `t`) with `--binary --assert` in
 `~/vl-work/obj_<name>` and runs it. The experiments in `tests/` are run this
 way.
 
+### Four-state simulation (`--x-prop`)
+
+The Verilator in `~/vl-ovs` (branch `four-state`, not pushed) simulates X:
+
+```bash
+export VERILATOR_ROOT=~/vl-ovs
+$VERILATOR_ROOT/bin/verilator --binary --trace --x-prop optimistic ... tb.sv
+```
+
+| `--x-prop` | An X `if` condition | An X `case` selector | An X `?:` condition |
+|---|---|---|---|
+| `off` (default) | two-state, as before | | |
+| `optimistic` | takes the else branch (IEEE 1800) | items match as with `===`; `casez`/`casex` keep the wildcards of constant items; in a plain `case` a `z` item bit matches nothing | bits on which both arms agree keep their value, the others are X |
+| `pessimistic` | everything the `if` assigns becomes X | everything the `case` assigns becomes X (also when an item that is not a constant has an X; a `?` in a `casez` item is no X) | all X |
+
+An `if` or `case` that assigns no four-state variable (one that only calls
+`$display`, say) behaves as with `optimistic` in both modes.
+
+- What is X: variables that are neither initialized nor continuously
+  driven, until their first write; unconnected inputs; a select past the end
+  of a vector or an array. Top-level inputs driven from C++ are known.
+- `$isunknown`, `===` and `!==` see X; `--stats` counts what was added
+  (`XProp, mask variables` and so on).
+- `--x-assign` no longer applies to four-state variables: an assigned X
+  stays X, and its value bits (what C++ and `$display` read) are 0.
+- With `--trace`, each four-state signal `s` is dumped as its value `s` (an X
+  bit shows 0) and a mask `s__Vxp` (1 = unknown). Merge them before opening
+  the VCD in GTKWave; the ODS commands merge them themselves:
+
+  ```bash
+  python3 "$ODS" xmerge wave.vcd wave_x.vcd    # each s__Vxp becomes x bits of s
+  gtkwave wave_x.vcd
+  ```
+
+- Not yet covered: Z as a value of its own (it reads as X), unpacked array
+  elements, class and interface members, variables inside functions and
+  tasks (a call returns X when an argument has an X bit), X in `$display`
+  (prints 0), edges to and from X (an X-to-0 change is no `negedge`),
+  `case inside` and `case matches`, and a `casex` item that is not a
+  constant or a `casez` one holding a `z` (with `optimistic`, an X selector
+  bit reads as 0 in that statement).
+- Lint without `--x-prop`: with it, Verilator does not report incompletely
+  covered `case` statements (CASEINCOMPLETE) whose selector can be X, nor
+  overlapping items (CASEOVERLAP) of a `casex` or of a statement with an X
+  item.
+
 ### Rebuilding Verilator after a source change
 
 ```bash
@@ -151,8 +197,9 @@ is not installed in WSL).
 ### Branches, patches, pushing
 
 The clone is on `sva-or-reject` (all nine fixes). The worktree `~/vl-ovs` is
-on `ovs-uvm-debug` (`--uvm-debug`, on top of the nine; not pushed); rebuild it
-with `nice -n 19 ionice -c3 make -C src opt -j2` (WSL has 4 GB). `PROGRESS.md`
+on `four-state` (`--x-prop`), on top of `ovs-uvm-debug` (`--uvm-debug`), on
+top of the nine; neither is pushed. Rebuild it with
+`nice -n 19 ionice -c3 make -C src opt -j2` (WSL has 4 GB). `PROGRESS.md`
 lists every branch, which are pushed, and how to restore the fixes on a fresh
 clone (`git am` the files in `patches/` in order). Commit from WSL git; push
 from Windows git, which has the credentials (a push from WSL hangs):
@@ -350,10 +397,16 @@ cd ".../traffic_controller/sim/verilator"
 | `html` | `make ods` | The debugger page (below) |
 | `replay-build` | `make ods-replay` | DUT checkpoints (below) |
 | `replay-run` | `python3 "$ODS" replay-run --dir DIR --goto 4355ns` | Restore a checkpoint and re-simulate (below) |
+| `xmerge IN OUT` | `python3 "$ODS" xmerge wave.vcd wave_x.vcd` | For a `--x-prop` run (section 3): a VCD in which each `s__Vxp` mask has become the x bits of `s`, for GTKWave |
 
 Every command takes `--json` for machine-readable output and `-h` for its
 options. Signal names can be full paths or unique endings (`dut.state_q`).
 Times are in waveform units (`355000`) or with a unit (`355ns`, `1.2us`).
+
+Four-state waveforms (`--x-prop`): every command reads the masks itself, so
+values show x bits. `why` and `driver` say when a value is the one the run
+starts with ("no assignment had run yet", and "X: nothing has written it"
+for an X), instead of naming an assignment that did not run.
 
 ### The debugger page
 

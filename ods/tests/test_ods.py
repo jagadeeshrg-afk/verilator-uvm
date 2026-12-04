@@ -15,7 +15,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from odslib import coverage, sva  # noqa: E402
+from odslib import coverage, sva, xmerge  # noqa: E402
 from odslib.netlist import const_value, strip_comment  # noqa: E402
 from odslib.vcd import Wave, format_value  # noqa: E402
 
@@ -76,6 +76,98 @@ class VcdTest(unittest.TestCase):
         self.assertEqual(format_value(bus.trace.at(0), 8), "xx")
         self.assertEqual(format_value(bus.trace.at(10), 8), "ax")
         self.assertEqual(format_value("0011", 4, enum={3: "THREE"}), "THREE")
+
+
+# A verilator --x-prop trace: t.a and u.in are one net (code "), t.lone__Vxp has
+# no signal, and v.raw shares a's code without a mask
+XVCD = """$timescale 1ps $end
+$scope module TOP $end
+$scope module t $end
+$var wire 1 ! clk $end
+$var wire 8 " a [7:0] $end
+$var wire 8 # a__Vxp [7:0] $end
+$var wire 1 $ xbit $end
+$var wire 1 % xbit__Vxp $end
+$var wire 4 & lone__Vxp [3:0] $end
+$scope module u $end
+$var wire 8 " in [7:0] $end
+$var wire 8 # in__Vxp [7:0] $end
+$upscope $end
+$upscope $end
+$scope module v $end
+$var wire 8 " raw [7:0] $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+$dumpvars
+0!
+b0 "
+b11111111 #
+0$
+1%
+b0 &
+$end
+#10
+1!
+b101 "
+b11110000 #
+1$
+0%
+#20
+0!
+b1010 #
+"""
+
+
+class XMergeTest(unittest.TestCase):
+    def setUp(self):
+        fd, self.path = tempfile.mkstemp(suffix=".vcd")
+        with os.fdopen(fd, "w") as f:
+            f.write(XVCD)
+        fd, self.out = tempfile.mkstemp(suffix=".vcd")
+        os.close(fd)
+
+    def tearDown(self):
+        os.unlink(self.path)
+        os.unlink(self.out)
+
+    def check(self, w):
+        a = w.find("TOP.t.a")
+        self.assertEqual([a.trace.at(t) for t in (0, 10, 20)],
+                         ["xxxxxxxx", "xxxx0101", "0000x1x1"])
+        self.assertEqual(w.find("TOP.t.u.in").trace.at(20), "0000x1x1")
+        self.assertEqual([w.find("TOP.t.xbit").trace.at(t) for t in (0, 10)], ["x", "1"])
+        self.assertEqual(w.find("TOP.v.raw").trace.at(10), "00000101")
+        self.assertEqual(w.find("TOP.t.clk").trace.at(10), "1")
+        self.assertIsNone(w.find("TOP.t.a__Vxp"))
+        self.assertIsNone(w.find("TOP.t.u.in__Vxp"))
+        self.assertIsNotNone(w.find("TOP.t.lone__Vxp"))
+
+    def test_merge_wave(self):
+        w = Wave(self.path)
+        self.assertEqual(w.xmerged, 3)
+        self.check(w)
+        self.assertIsNotNone(Wave(self.path, xmerge=False).find("TOP.t.a__Vxp"))
+
+    def test_merge_vcd(self):
+        self.assertEqual(xmerge.merge_vcd(self.path, self.out), 3)
+        w = Wave(self.out, xmerge=False)
+        self.check(w)
+        # The merged net keeps one code; raw needs its own
+        self.assertIs(w.find("TOP.t.a").trace, w.find("TOP.t.u.in").trace)
+        self.assertIsNot(w.find("TOP.t.a").trace, w.find("TOP.v.raw").trace)
+
+    def test_merge_bits(self):
+        self.assertEqual(xmerge.merge_bits("0101", "1001"), "x10x")
+
+    def test_no_cause_note(self):
+        from odslib import analysis
+        note = analysis.no_cause_note({"initial": True, "driven": True, "unknown": True})
+        self.assertIn("no assignment had run yet (X: nothing has written it)", note)
+        note = analysis.no_cause_note({"initial": True, "driven": False, "unknown": True})
+        self.assertIn("top-level input", note)
+        self.assertEqual(xmerge.merge_bits("0101", "0000"), "0101")
 
 
 class NetlistTest(unittest.TestCase):
@@ -206,10 +298,11 @@ class TrafficTest(unittest.TestCase):
         from odslib.evaluate import Evaluator
         ev = Evaluator(self.d, self.w)
         for name in ("sim_top.tb.dut.state_q", "sim_top.tb.dut.timer_q"):
-            for t in self.w.find(name).trace.times:
+            for i, t in enumerate(self.w.find(name).trace.times):
                 _te, causes = ev.causes(name, t)
                 self.assertFalse(any(c.get("race") for c in causes), (name, t))
-                self.assertTrue(causes, (name, t))
+                # the value the run starts with comes from no clock edge
+                self.assertEqual(bool(causes), i > 0, (name, t))
 
     def test_assertions_agree_with_log(self):
         res, _ = sva.collect(self.d, self.w, [os.path.join(TRAFFIC_DIR, "run_simple.log")])

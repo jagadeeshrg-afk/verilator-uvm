@@ -10,7 +10,7 @@ by ODS ("The GTKWave session" below).
 | Input | Made by |
 |---|---|
 | `V<top>.tree.json`, `.tree.meta.json` | `verilator --json-only` with the build's sources and options (the traffic flow's `make stems`) |
-| `wave.vcd` | the simulation, run with tracing |
+| `wave.vcd` | the simulation, run with tracing (with `verilator --x-prop`, branch `four-state`, it also has each four-state signal's mask of unknown bits) |
 | `*.dat` | coverage runs (`--coverage`), merged and per test |
 | simulation logs | the runs (assertion failures, `$error`, UVM reports) |
 | UVM testbench sources | for the UVM topology and factory, and the source links of classes |
@@ -36,6 +36,7 @@ by ODS ("The GTKWave session" below).
 | Unified verification database: one indexed file per run | `db build\|info\|search\|value\|query` | `html --db` | |
 | Checkpoints and replay (time travel, what-if) | `replay-build`, `replay-run` | Time travel tab | |
 | Enum names on state signals | | yes | yes (the scripts install them) |
+| X values of a four-state (`--x-prop`) run | every command; `xmerge IN OUT` writes a VCD with x bits | yes | open the `xmerge` output |
 
 ## Quick start (traffic controller flow)
 
@@ -195,6 +196,30 @@ value changes and 250,403 UVM records give a 162 MB database built in 14.7 s,
 opened in 73 ms; the slowest of five searches takes 7.3 ms and a value lookup
 0.2 ms.
 
+## Four-state runs (`--x-prop`)
+
+A Verilator built from branch `four-state` simulates X with `--x-prop
+optimistic` or `--x-prop pessimistic`. Its VCD dumps each four-state signal
+`s` twice: the value bits as `s` (an X bit shows 0) and the unknown bits as
+`s__Vxp` (1 = X). ODS puts them back together:
+
+- Every command (and so the page, the database and the GTKWave session's
+  helper) merges the masks when it loads a VCD (`Wave(path)`;
+  `Wave(path, xmerge=False)` keeps them apart), so values show x bits and
+  the `__Vxp` signals are not listed. GTKWave itself shows the masks as
+  separate signals unless it opens the `xmerge` output.
+- `ods.py xmerge wave.vcd wave_x.vcd` writes a merged copy for GTKWave. It
+  streams the file, so size is no problem; a mask whose signal is missing is
+  kept as it is.
+- `why` and `driver` say when a value is the one the run starts with: "no
+  assignment had run yet", with "X: nothing has written it" for an X. The
+  value a dump starts with is not taken as a clock edge.
+
+```
+python3 ods.py xmerge wave.vcd wave_x.vcd     # wrote wave_x.vcd: 68 signals given their x bits
+python3 ods.py why --tree $J --vcd wave.vcd dut.state_q --time 3ns
+```
+
 ## Time travel by checkpoints
 
 Verilator cannot save a model built with `--timing`, which testbenches need.
@@ -231,6 +256,7 @@ the outputs first differ from the recorded run.
 ```
 ods.py                  command line
 odslib/vcd.py           VCD reader
+odslib/xmerge.py        four-state (--x-prop) VCDs: masks merged into x bits, in memory or file to file
 odslib/netlist.py       design model from the --json-only netlist
 odslib/evaluate.py      expression and process evaluation; causes of a change
 odslib/analysis.py      tracing, cones, cause chains, source lookups

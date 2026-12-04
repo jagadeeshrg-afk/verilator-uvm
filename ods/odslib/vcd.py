@@ -89,9 +89,11 @@ def _extend(bits, width):
 
 
 class Wave:
-    """A whole VCD file in memory."""
+    """A whole VCD file in memory. With `xmerge` (the default), the unknown-bit
+    masks of a verilator --x-prop run (<name>__Vxp) show as x bits of their
+    signals and are not listed themselves (see xmerge.py)."""
 
-    def __init__(self, path):
+    def __init__(self, path, xmerge=True):
         self.path = path
         self.unit = "ps"
         self.factor = 1
@@ -101,6 +103,10 @@ class Wave:
         self.scope_kinds = {}
         self.end_time = 0
         self._parse()
+        self.xmerged = 0  # Signals given their --x-prop masks
+        if xmerge:
+            from .xmerge import merge_wave
+            self.xmerged = merge_wave(self)
 
     # -- parsing ---------------------------------------------------------
     def _parse(self):

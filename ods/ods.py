@@ -34,6 +34,9 @@ Commands:
   db build|info|search|value|query   the unified verification database:
                     every input of a run in one indexed SQLite file
   replay-build / replay-run   checkpoint-based time travel (see replay.py)
+  xmerge IN OUT     four-state VCD from a verilator --x-prop run: each
+                    <name>__Vxp mask becomes x bits of <name> (for GTKWave;
+                    the other commands merge the masks when they load a VCD)
 
 Run "ods.py COMMAND -h" for the options of each command.
 """
@@ -151,7 +154,7 @@ def cmd_why(args):
         prev = f" (was {step['prev']})" if step.get("prev") is not None else ""
         print(f"{pad}{step['net']} = {step['value']}{prev}, set at {tfmt(wave, step['time'])}")
         if not step["causes"]:
-            print(f"{pad}  no assignment found (top-level input, or not in the netlist)")
+            print(f"{pad}  {analysis.no_cause_note(step)}")
             continue
         for c in step["causes"]:
             how = {"run": "", "run?": " (x values on the way: uncertain)",
@@ -339,6 +342,12 @@ def cmd_db(args):
     vdb.main(args)
 
 
+def cmd_xmerge(args):
+    from odslib import xmerge
+    count = xmerge.merge_vcd(args.vcd, args.out)
+    print(f"wrote {args.out}: {count} signals given their x bits")
+
+
 def cmd_replay_build(args):
     from odslib import replay
     replay.build(args)
@@ -486,6 +495,11 @@ def main(argv=None):
             q.add_argument("sql")
             q.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_db)
+
+    p = sub.add_parser("xmerge", help="four-state VCD from a verilator --x-prop run")
+    p.add_argument("vcd", help="VCD written with --x-prop (signals with <name>__Vxp masks)")
+    p.add_argument("out", help="VCD to write: each signal shows x where its mask is set")
+    p.set_defaults(fn=cmd_xmerge)
 
     p = sub.add_parser("replay-build", help="build a checkpointing replay of one instance")
     common(p)

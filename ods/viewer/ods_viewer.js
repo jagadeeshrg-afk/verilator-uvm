@@ -537,8 +537,10 @@ function renderWhy() {
   h += `<div>since ${timeLink(te)}${prev !== "" ? ` (was <span class="mono">${esc(prev)}</span>)` : ""}</div>`;
   const c = causeAt(name, te);
   if (!c || c[0] !== te) {
-    const n = D.nets[name];
-    h += n && n[0].length ? `<div class="muted">No cause recorded for this change. Command line: <code class="cmd">python3 ${esc(D.meta.ods)} why --tree ${esc(D.meta.tree)} --vcd ${esc(D.meta.vcd)} ${esc(name)} --time ${te}</code></div>` :
+    const n = D.nets[name], driven = n && n[0].length;
+    const first = lastChange(name, te, true) === null, unknown = /[xz]/i.test(rawAt(name, te) || "");
+    h += driven && first ? `<div class="muted">The value the run starts with: no assignment had run yet${unknown ? " (X: nothing has written it)" : ""}.</div>` :
+      driven ? `<div class="muted">No cause recorded for this change. Command line: <code class="cmd">python3 ${esc(D.meta.ods)} why --tree ${esc(D.meta.tree)} --vcd ${esc(D.meta.vcd)} ${esc(name)} --time ${te}</code></div>` :
       `<div class="muted">No drivers in the netlist: a top-level input or a testbench value.</div>`;
     box.innerHTML = h; bindWhy(box); return;
   }
